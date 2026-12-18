@@ -1,0 +1,630 @@
+/* ==========================================================================
+   style.css — Estilos do jogo
+   Organização: 1. Base  2. Topo (sala)  3. Jogo  4. Abas  5. Inventário
+                6. Ações  7. Árvore de habilidades  8. Tooltip e toast  9. Responsivo
+   ========================================================================== */
+
+/* =============================== 1. BASE =============================== */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:root {
+  --fundo: #111827;
+  --painel: #1f2937;
+  --borda: #374151;
+  --texto: #f9fafb;
+  --texto-suave: #d1d5db;
+  --texto-fraco: #9ca3af;
+  --azul: #2563eb;
+  --azul-hover: #1d4ed8;
+  --vermelho: #dc2626;
+  --vermelho-hover: #b91c1c;
+  --verde: #22c55e;
+  --amarelo: #f59e0b;
+}
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  background: var(--fundo);
+  color: var(--texto);
+  padding: 16px 16px 40px;
+}
+
+.barra-sala,
+.conteudo {
+  width: 100%;
+  max-width: 760px;
+}
+
+.conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: none;
+  background: var(--azul);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn:hover {
+  background: var(--azul-hover);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.btn-perigo {
+  background: var(--vermelho);
+}
+
+.btn-perigo:hover {
+  background: var(--vermelho-hover);
+}
+
+/* ============================ 2. TOPO (SALA) ============================ */
+
+.barra-sala {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.form-sala {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.campo label {
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+}
+
+.campo input {
+  width: 140px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #4b5563;
+  background: var(--fundo);
+  color: #fff;
+  font-size: 0.95rem;
+}
+
+.campo.curto input {
+  width: 110px;
+}
+
+.painel-sala {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.info-sala {
+  color: var(--texto-suave);
+  font-size: 0.95rem;
+}
+
+.badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.badge.host {
+  background: var(--amarelo);
+  color: #111827;
+}
+
+.badge.guest {
+  background: #38bdf8;
+  color: #0c1a2b;
+}
+
+.msg-lobby {
+  font-size: 0.88rem;
+}
+
+.msg-lobby:empty {
+  display: none;
+}
+
+.msg-lobby.erro {
+  color: #fca5a5;
+}
+
+.msg-lobby.info {
+  color: #93c5fd;
+}
+
+.dica-lobby {
+  font-size: 0.8rem;
+  color: var(--texto-fraco);
+}
+
+/* ================================ 3. JOGO ================================ */
+
+.jogo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 18px;
+  font-size: 0.95rem;
+  color: var(--texto-suave);
+}
+
+.grid-5x5 {
+  display: grid;
+  grid-template-columns: repeat(5, 84px);
+  grid-template-rows: repeat(5, 84px);
+  gap: 8px;
+  padding: 14px;
+  background: var(--painel);
+  border-radius: 16px;
+  border: 2px solid var(--borda);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.grid-vazio {
+  width: 100%;
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--texto-fraco);
+  border: 2px dashed var(--borda);
+  border-radius: 16px;
+}
+
+.bloco {
+  position: relative;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  user-select: none;
+}
+
+.bloco.fora-limite {
+  background-color: #9ca3af !important;
+  border-color: #6b7280;
+  opacity: 0.85;
+}
+
+.coord {
+  position: absolute;
+  bottom: 4px;
+  right: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.bonequinho {
+  font-size: 2rem;
+  line-height: 1;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
+  z-index: 2;
+}
+
+/* Outros jogadores no bloco */
+.marcadores {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 70%;
+}
+
+.marcador {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.dica {
+  font-size: 0.88rem;
+  color: var(--texto-fraco);
+  text-align: center;
+}
+
+.lista-jogadores {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chip-jogador {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  font-size: 0.85rem;
+}
+
+.chip-cor {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+}
+
+/* ================================ 4. ABAS ================================ */
+
+.aba {
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.aba > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.aba > summary::-webkit-details-marker {
+  display: none;
+}
+
+.aba > summary::after {
+  content: "▾";
+  color: var(--texto-fraco);
+  transition: transform 0.15s ease;
+}
+
+.aba:not([open]) > summary::after {
+  transform: rotate(-90deg);
+}
+
+.aba-corpo {
+  padding: 4px 16px 16px;
+}
+
+.aba-contexto {
+  margin-bottom: 10px;
+  font-size: 0.85rem;
+  color: var(--texto-fraco);
+}
+
+/* ============================== 5. INVENTÁRIO ============================== */
+
+.inventario {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 8px;
+}
+
+.slot {
+  position: relative;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-size: 1.8rem;
+  background: var(--fundo);
+  border: 2px dashed var(--borda);
+  border-radius: 10px;
+  user-select: none;
+}
+
+.slot.cheio {
+  border-style: solid;
+  border-color: #4b5563;
+}
+
+.slot .qtd {
+  position: absolute;
+  right: 5px;
+  bottom: 3px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+/* ================================ 6. AÇÕES ================================ */
+
+.lista-acoes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.acao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  color: inherit;
+  background: var(--fundo);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.05s ease;
+}
+
+.acao:hover {
+  border-color: var(--azul);
+  background: #172033;
+}
+
+.acao:active {
+  transform: scale(0.97);
+}
+
+.acao-icone {
+  font-size: 1.8rem;
+}
+
+.acao-texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.acao-nome {
+  font-weight: 700;
+}
+
+.acao-desc {
+  font-size: 0.8rem;
+  color: var(--texto-fraco);
+}
+
+.acao-rende {
+  font-size: 0.78rem;
+  color: #93c5fd;
+}
+
+.vazio {
+  color: var(--texto-fraco);
+  font-size: 0.9rem;
+}
+
+.acoes-log {
+  margin-top: 10px;
+  min-height: 1.3em;
+  font-size: 0.9rem;
+  color: var(--texto-suave);
+}
+
+/* ======================= 7. ÁRVORE DE HABILIDADES ======================= */
+
+/* Linha horizontal rolável para a esquerda e para a direita */
+.arvore-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 8px;
+}
+
+.arvore-canvas {
+  position: relative;
+  min-width: 100%;
+}
+
+.arvore-linhas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.arvore-linhas path {
+  fill: none;
+  stroke: #4b5563;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.arvore-linhas path.concluida {
+  stroke: var(--verde);
+}
+
+/* Bolinha de uma missão: anel mostra o progresso (--p, de 0 a 100) */
+.no {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 800;
+  cursor: pointer;
+  background: conic-gradient(var(--amarelo) calc(var(--p, 0) * 1%), #4b5563 0);
+  transition: transform 0.12s ease;
+}
+
+.no::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--fundo);
+}
+
+.no > span {
+  position: relative;
+  z-index: 1;
+}
+
+.no.concluida {
+  background: var(--verde);
+}
+
+.no.concluida::before {
+  background: #14532d;
+}
+
+.no:hover,
+.no:focus-visible {
+  transform: scale(1.14);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25);
+}
+
+/* Nós recém-liberados "surgem" */
+.no.novo {
+  animation: surgir 0.45s ease-out;
+}
+
+@keyframes surgir {
+  from { transform: scale(0); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+
+/* ========================== 8. TOOLTIP E TOAST ========================== */
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  max-width: 240px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  background: #0b1220;
+  border: 1px solid #4b5563;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.tooltip strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.tooltip-progresso {
+  margin-top: 6px;
+  color: var(--texto-suave);
+}
+
+.tooltip .status-ok {
+  color: #4ade80;
+}
+
+.tooltip .status-andamento {
+  color: #fbbf24;
+}
+
+.toast {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: 20px;
+  transform: translate(-50%, 20px);
+  padding: 10px 16px;
+  font-size: 0.9rem;
+  background: #0b1220;
+  border: 1px solid #4b5563;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.toast.visivel {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ============================== 9. RESPONSIVO ============================== */
+
+@media (max-width: 500px) {
+  .grid-5x5 {
+    grid-template-columns: repeat(5, 58px);
+    grid-template-rows: repeat(5, 58px);
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .bonequinho {
+    font-size: 1.45rem;
+  }
+
+  .coord {
+    font-size: 0.58rem;
+  }
+
+  .marcador {
+    width: 16px;
+    height: 16px;
+    font-size: 0.55rem;
+  }
+
+  .campo input,
+  .campo.curto input {
+    width: 100%;
+  }
+
+  .campo {
+    flex: 1 1 130px;
+  }
+}

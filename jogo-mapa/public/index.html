@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mapper — jogo online</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <!-- ====================== TOPO: SALA / SERVIDOR ====================== -->
+  <header class="barra-sala">
+    <!-- Antes de entrar: formulário. Depois de entrar, ele some e aparece o painel abaixo. -->
+    <form class="form-sala" id="formSala" autocomplete="off">
+      <div class="campo">
+        <label for="inputNome">Seu nome</label>
+        <input type="text" id="inputNome" maxlength="16" placeholder="Jogador" />
+      </div>
+
+      <div class="campo">
+        <label for="inputSala">Código da sala</label>
+        <input type="text" id="inputSala" maxlength="20" placeholder="ex.: AMIGOS" required />
+      </div>
+
+      <div class="campo curto">
+        <label for="inputSeed">Seed (0 = aleatória)</label>
+        <input type="number" id="inputSeed" min="0" step="1" value="0" />
+      </div>
+
+      <div class="campo curto">
+        <label for="inputTamanho">Tamanho (N × N)</label>
+        <input type="number" id="inputTamanho" min="1" max="100" value="12" required />
+      </div>
+
+      <button type="submit" class="btn" id="btnEntrar">Entrar / criar sala</button>
+    </form>
+
+    <div class="painel-sala" id="painelSala" hidden>
+      <span class="badge host" id="badgePapel">HOST</span>
+      <span class="info-sala" id="infoSala"></span>
+      <button type="button" class="btn btn-perigo" id="btnSair">Sair da partida</button>
+    </div>
+
+    <p class="msg-lobby" id="msgLobby" role="status"></p>
+    <p class="dica-lobby" id="dicaLobby">
+      Se o código da sala ainda não existir, você vira o <strong>host</strong> e define a seed e o tamanho do mapa.
+      Se já existir, você entra como <strong>guest</strong> e usa o mundo do host.
+    </p>
+  </header>
+
+  <main class="conteudo">
+
+    <!-- ========================= JOGO PRINCIPAL ========================= -->
+    <section class="jogo" aria-label="Jogo">
+      <div class="status">
+        <span id="infoPosicao">Posição: -</span>
+        <span id="infoMatriz">Matriz: -</span>
+        <span id="infoSeed">Seed: -</span>
+        <span id="infoBioma">Bioma: -</span>
+      </div>
+
+      <div class="grid-5x5" id="grid5x5" aria-label="Grade visível 5 por 5" hidden></div>
+      <p class="grid-vazio" id="gridVazio">Entre em uma sala para começar a jogar.</p>
+
+      <p class="dica">
+        Use as setas do teclado (<strong>↑ ↓ ← →</strong>) para mover o bonequinho.
+        Blocos cinzas indicam fora do limite da matriz.
+      </p>
+
+      <ul class="lista-jogadores" id="listaJogadores" aria-label="Jogadores na sala"></ul>
+    </section>
+
+    <!-- ============================ INVENTÁRIO ============================ -->
+    <details class="aba" open>
+      <summary>🎒 Inventário</summary>
+      <div class="aba-corpo">
+        <div class="inventario" id="inventario"></div>
+      </div>
+    </details>
+
+    <!-- ============================== AÇÕES ============================== -->
+    <details class="aba" open>
+      <summary>🛠️ Ações</summary>
+      <div class="aba-corpo">
+        <p class="aba-contexto" id="acoesContexto"></p>
+        <div class="lista-acoes" id="listaAcoes"></div>
+        <p class="acoes-log" id="acoesLog" role="status"></p>
+      </div>
+    </details>
+
+    <!-- ===================== ÁRVORE DE HABILIDADES ===================== -->
+    <details class="aba" open>
+      <summary>🌳 Árvore de habilidades</summary>
+      <div class="aba-corpo">
+        <p class="aba-contexto">Passe o mouse sobre uma bolinha para ver a missão. Conclua tarefas para liberar as próximas.</p>
+        <div class="arvore-scroll" id="arvoreScroll">
+          <div class="arvore-canvas" id="arvoreCanvas"></div>
+        </div>
+      </div>
+    </details>
+
+  </main>
+
+  <!-- Elementos flutuantes -->
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

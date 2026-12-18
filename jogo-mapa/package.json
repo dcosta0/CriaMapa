@@ -1,0 +1,16 @@
+{
+  "name": "jogo-mapa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Jogo online em HTML/JS/CSS para jogar com amigos (mapas gerados por seed, salas via WebSocket).",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,139 @@
+/**
+ * ui.js — Interface do topo da página (formulário da sala), lista de jogadores e avisos.
+ *
+ * Este módulo só mexe na tela; as decisões (entrar, sair, validar) ficam no main.js.
+ */
+
+const $ = (id) => document.getElementById(id);
+
+const el = {
+  form: $("formSala"),
+  inputNome: $("inputNome"),
+  inputSala: $("inputSala"),
+  inputSeed: $("inputSeed"),
+  inputTamanho: $("inputTamanho"),
+  btnEntrar: $("btnEntrar"),
+  painelSala: $("painelSala"),
+  badgePapel: $("badgePapel"),
+  infoSala: $("infoSala"),
+  btnSair: $("btnSair"),
+  msgLobby: $("msgLobby"),
+  dicaLobby: $("dicaLobby"),
+  listaJogadores: $("listaJogadores"),
+  toast: $("toast")
+};
+
+const TEXTO_BOTAO_ENTRAR = "Entrar / criar sala";
+
+/* =============================== FORMULÁRIO =============================== */
+
+// Lembra o nome do jogador entre visitas (se o navegador permitir)
+try {
+  el.inputNome.value = localStorage.getItem("mapper:nome") || "";
+} catch { /* sem localStorage: segue sem lembrar */ }
+
+/** Chama `callback(dados)` quando o jogador envia o formulário de entrada. */
+export function ouvirFormulario(callback) {
+  el.form.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    const dados = {
+      nome: el.inputNome.value.trim(),
+      sala: el.inputSala.value.trim(),
+      seed: el.inputSeed.value,
+      tamanho: el.inputTamanho.value
+    };
+    try {
+      localStorage.setItem("mapper:nome", dados.nome);
+    } catch { /* ignora */ }
+    callback(dados);
+  });
+}
+
+/** Chama `callback()` quando o jogador clica em "Sair da partida". */
+export function ouvirSair(callback) {
+  el.btnSair.addEventListener("click", callback);
+}
+
+/** Liga/desliga o estado "conectando" do botão de entrar. */
+export function definirConectando(conectando) {
+  el.btnEntrar.disabled = conectando;
+  el.btnEntrar.textContent = conectando ? "Conectando…" : TEXTO_BOTAO_ENTRAR;
+}
+
+/** Mostra uma mensagem abaixo do formulário. `tipo`: "info" ou "erro". */
+export function mostrarMensagem(texto, tipo = "info") {
+  el.msgLobby.textContent = texto;
+  el.msgLobby.className = `msg-lobby ${tipo}`;
+}
+
+/* ============================ ESTADOS DA BARRA ============================ */
+
+/**
+ * Dentro da sala: esconde o formulário (botões de criar desativados) e mostra
+ * só o selo HOST/GUEST, os dados da sala e o botão "Sair da partida".
+ */
+export function mostrarSalaAtiva({ papel, sala, seed, tamanho }) {
+  el.btnEntrar.disabled = true;
+  el.form.hidden = true;
+  el.dicaLobby.hidden = true;
+  el.painelSala.hidden = false;
+
+  el.badgePapel.textContent = papel === "host" ? "HOST" : "GUEST";
+  el.badgePapel.className = `badge ${papel}`;
+  el.infoSala.textContent = `Sala ${sala} · Seed ${seed} · Mapa ${tamanho}×${tamanho}`;
+
+  // Guarda os dados reais da sala no formulário (úteis ao sair e recriar o mundo)
+  el.inputSala.value = sala;
+  el.inputSeed.value = seed;
+  el.inputTamanho.value = tamanho;
+
+  mostrarMensagem("");
+}
+
+/** Fora da sala: volta a mostrar o formulário, com uma mensagem opcional. */
+export function mostrarLobby(texto = "", tipo = "info") {
+  el.painelSala.hidden = true;
+  el.form.hidden = false;
+  el.dicaLobby.hidden = false;
+  definirConectando(false);
+  mostrarMensagem(texto, tipo);
+  el.listaJogadores.replaceChildren();
+}
+
+/* ============================ LISTA DE JOGADORES ============================ */
+
+/** Redesenha a lista de jogadores da sala (cor, nome, host e "você"). */
+export function atualizarListaJogadores(jogadores, meuId, hostId) {
+  const itens = jogadores.map((jogador) => {
+    const item = document.createElement("li");
+    item.classList.add("chip-jogador");
+
+    const bolinha = document.createElement("span");
+    bolinha.classList.add("chip-cor");
+    bolinha.style.backgroundColor = jogador.cor;
+
+    const etiquetas = [];
+    if (jogador.id === hostId) etiquetas.push("host");
+    if (jogador.id === meuId) etiquetas.push("você");
+
+    const texto = document.createElement("span");
+    texto.textContent = etiquetas.length ? `${jogador.nome} (${etiquetas.join(", ")})` : jogador.nome;
+
+    item.append(bolinha, texto);
+    return item;
+  });
+
+  el.listaJogadores.replaceChildren(...itens);
+}
+
+/* ================================== AVISOS ================================== */
+
+let temporizadorToast = null;
+
+/** Mostra um aviso rápido na parte de baixo da tela. */
+export function mostrarToast(texto) {
+  el.toast.textContent = texto;
+  el.toast.classList.add("visivel");
+  clearTimeout(temporizadorToast);
+  temporizadorToast = setTimeout(() => el.toast.classList.remove("visivel"), 2600);
+}
