@@ -58,6 +58,7 @@
         <span id="infoMatriz">Matriz: -</span>
         <span id="infoSeed">Seed: -</span>
         <span id="infoBioma">Bioma: -</span>
+        <span id="infoNeste">Neste bloco: -</span>
       </div>
 
       <div class="grid-5x5" id="grid5x5" aria-label="Grade visível 5 por 5" hidden></div>
@@ -71,6 +72,16 @@
       <ul class="lista-jogadores" id="listaJogadores" aria-label="Jogadores na sala"></ul>
     </section>
 
+    <!-- ============================== AÇÕES ============================== -->
+    <details class="aba" open>
+      <summary>🛠️ Ações</summary>
+      <div class="aba-corpo">
+        <p class="aba-contexto" id="acoesContexto"></p>
+        <div id="listaAcoes"></div>
+        <p class="acoes-log" id="acoesLog" role="status"></p>
+      </div>
+    </details>
+
     <!-- ============================ INVENTÁRIO ============================ -->
     <details class="aba" open>
       <summary>🎒 Inventário</summary>
@@ -79,13 +90,12 @@
       </div>
     </details>
 
-    <!-- ============================== AÇÕES ============================== -->
-    <details class="aba" open>
-      <summary>🛠️ Ações</summary>
+    <!-- ===== ARMAZENAMENTO (aparece em cima da própria casa ou baú) ===== -->
+    <details class="aba" id="abaArmazenamento" open hidden>
+      <summary id="armazenamentoTitulo">Armazenamento</summary>
       <div class="aba-corpo">
-        <p class="aba-contexto" id="acoesContexto"></p>
-        <div class="lista-acoes" id="listaAcoes"></div>
-        <p class="acoes-log" id="acoesLog" role="status"></p>
+        <p class="aba-contexto">Clique num item do armazenamento para pegá-lo, ou num item do inventário para guardá-lo.</p>
+        <div class="inventario" id="armazenamento"></div>
       </div>
     </details>
 

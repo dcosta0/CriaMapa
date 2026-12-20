@@ -1,10 +1,11 @@
 /**
- * main.js — Ponto de entrada: liga a rede, o jogo, o inventário, as ações e as habilidades.
+ * main.js — Ponto de entrada: liga a rede, o jogo, os inventários, as ações e as habilidades.
  *
  * Fluxo:
- *   formulário → rede.entrar() → servidor responde "entrou" (host ou guest)
+ *   formulário → rede.entrar() → servidor responde "entrou" (host ou guest) com o mundo,
+ *     os jogadores e as construções (inclusive a casa de cada um)
  *   setas do teclado → pedido de movimento → servidor confirma "jogador_moveu"
- *   ao confirmar o MEU movimento: conta passo, atualiza ações e redesenha.
+ *   construir / melhorar / destruir → pedido ao servidor → "acao_ok" ou "acao_negada"
  *
  * Organização do arquivo:
  *   1. Inicialização
@@ -14,10 +15,12 @@
  *   5. Teclado
  */
 
-import { TAMANHO_MIN, TAMANHO_MAX, BIOMAS } from "./config.js";
+import { TAMANHO_MIN, TAMANHO_MAX, CONSTRUCOES } from "./config.js";
 import { Rede } from "./rede.js";
 import * as jogo from "./jogo.js";
 import * as inventario from "./inventario.js";
+import * as armazenamento from "./armazenamento.js";
+import * as construcoes from "./construcoes.js";
 import * as acoes from "./acoes.js";
 import * as habilidades from "./habilidades.js";
 import * as ui from "./ui.js";
@@ -26,8 +29,24 @@ import * as ui from "./ui.js";
 
 const rede = new Rede({ aoMensagem: tratarMensagem, aoFechar: tratarFechamento });
 
-// Cada ação executada alimenta a árvore de habilidades
+/** Redesenha os painéis que dependem do bloco atual e do que o jogador tem. */
+function atualizarPaineisDoBloco() {
+  acoes.atualizarAcoes();
+  armazenamento.atualizarArmazenamento();
+}
+
+// Cada coleta alimenta a árvore de habilidades
 acoes.inicializarAcoes(({ item, qtd }) => habilidades.registrarAcao(item, qtd));
+
+// Construir/melhorar/destruir conversam com o servidor
+construcoes.inicializarConstrucoes({
+  enviar: (mensagem) => rede.enviar(mensagem),
+  aoAtualizar: atualizarPaineisDoBloco
+});
+
+// Qualquer mudança de inventário ou missão concluída pode liberar/bloquear ações
+inventario.ouvirMudancas(atualizarPaineisDoBloco);
+habilidades.ouvirConclusaoDeMissoes(atualizarPaineisDoBloco);
 
 ui.ouvirFormulario(tentarEntrar);
 ui.ouvirSair(sairDaPartida);
@@ -35,9 +54,9 @@ window.addEventListener("keydown", tratarTecla);
 
 // Estado inicial das abas (antes de entrar em qualquer sala)
 inventario.renderizarInventario();
-acoes.atualizarAcoes(null);
 habilidades.reiniciarHabilidades();
 jogo.renderizarGrade();
+atualizarPaineisDoBloco();
 
 /* =========================== 2. ENTRAR / SAIR DA PARTIDA =========================== */
 
@@ -71,7 +90,10 @@ function sairDaPartida() {
 /** Limpa o jogo e mostra de novo o formulário de entrada. */
 function voltarAoLobby(mensagem, tipo) {
   jogo.encerrarJogo();
-  acoes.atualizarAcoes(null);
+  construcoes.reiniciarPendencias();
+  inventario.limparInventarios();
+  habilidades.reiniciarHabilidades();
+  atualizarPaineisDoBloco();
   ui.mostrarLobby(mensagem, tipo);
 }
 
@@ -94,13 +116,14 @@ function tratarMensagem(msg) {
 
     case "jogador_entrou":
       jogo.adicionarJogador(msg.jogador);
+      jogo.adicionarConstrucao(msg.casa);
       atualizarListaDeJogadores();
       ui.mostrarToast(`👋 ${msg.jogador.nome} entrou na sala`);
       break;
 
     case "jogador_saiu": {
       const saiu = jogo.obterJogadores().find((j) => j.id === msg.id);
-      jogo.removerJogador(msg.id);
+      jogo.removerJogador(msg.id); // leva junto as construções dele
       atualizarListaDeJogadores();
       if (saiu) ui.mostrarToast(`🚪 ${saiu.nome} saiu da sala`);
       break;
@@ -113,6 +136,29 @@ function tratarMensagem(msg) {
       } else {
         jogo.renderizarGrade(); // outro jogador andou: só redesenha
       }
+      break;
+
+    case "construcao_criada":
+      jogo.adicionarConstrucao(msg.construcao);
+      atualizarPaineisDoBloco();
+      break;
+
+    case "construcao_melhorada":
+      jogo.melhorarConstrucao(msg.id, msg.nivel);
+      atualizarPaineisDoBloco();
+      break;
+
+    case "construcao_removida":
+      jogo.removerConstrucao(msg.id);
+      atualizarPaineisDoBloco();
+      break;
+
+    case "acao_ok":
+      construcoes.tratarResultado(true);
+      break;
+
+    case "acao_negada":
+      construcoes.tratarResultado(false, msg.motivo);
       break;
 
     case "sala_fechada":
@@ -131,8 +177,13 @@ function tratarMensagem(msg) {
 /** Entrou na sala (como host ou guest): começa uma partida nova do zero. */
 function aoEntrarNaSala(msg) {
   jogo.iniciarJogo(msg);
-  inventario.limparInventario();
+  construcoes.reiniciarPendencias();
+  inventario.limparInventarios();
   habilidades.reiniciarHabilidades();
+
+  // A casa já existe no bloco onde nasci: cria o armazenamento dela
+  const casa = jogo.obterMinhaCasa();
+  if (casa) inventario.criarArmazenamento(casa.id, CONSTRUCOES.casa.niveis[0].slots);
 
   ui.mostrarSalaAtiva(msg);
   atualizarListaDeJogadores();
@@ -147,7 +198,7 @@ function atualizarListaDeJogadores() {
 
 /**
  * Chamado ao nascer no mapa (contarPasso = false) e a cada passo confirmado
- * (contarPasso = true): atualiza missões, ações disponíveis e a grade.
+ * (contarPasso = true): atualiza missões, ações, armazenamento e a grade.
  */
 function aoMeuBlocoMudar(contarPasso) {
   const bloco = jogo.obterBlocoAtual();
@@ -159,7 +210,7 @@ function aoMeuBlocoMudar(contarPasso) {
     habilidades.registrarVisita(bloco.bioma);
   }
 
-  acoes.atualizarAcoes(bloco, BIOMAS[bloco.bioma].nome);
+  atualizarPaineisDoBloco();
   jogo.renderizarGrade();
 }
 

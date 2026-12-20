@@ -595,6 +595,70 @@ body {
   transform: translate(-50%, 0);
 }
 
+/* ===================== 8b. CONSTRUÇÕES E ARMAZENAMENTO ===================== */
+
+/* Ícone do que há no bloco (árvore, pedra, animais ou construção) */
+.icone-bloco {
+  position: absolute;
+  left: 4px;
+  bottom: 2px;
+  font-size: 1.25rem;
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+}
+
+/* Construções ganham uma moldura na cor do dono */
+.icone-bloco.construcao {
+  padding: 1px 3px;
+  border-radius: 6px;
+  background: rgba(17, 24, 39, 0.6);
+  border: 2px solid var(--cor-dono, #fff);
+}
+
+/* Seções do painel de ações */
+.secao-acoes + .secao-acoes,
+.secao-acoes + .vazio {
+  margin-top: 14px;
+}
+
+.secao-titulo {
+  margin-bottom: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--texto-fraco);
+}
+
+/* Ação que ainda não pode ser executada (falta ferramenta ou material) */
+.acao.bloqueada {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.acao.bloqueada:hover {
+  border-color: var(--borda);
+  background: var(--fundo);
+}
+
+.acao.bloqueada:active {
+  transform: none;
+}
+
+.acao-falta {
+  font-size: 0.78rem;
+  color: #fca5a5;
+}
+
+/* Slots em que se pode clicar (transferir entre inventário e armazenamento) */
+.slot.clicavel {
+  cursor: pointer;
+}
+
+.slot.clicavel:hover {
+  border-color: var(--azul);
+}
+
 /* ============================== 9. RESPONSIVO ============================== */
 
 @media (max-width: 500px) {

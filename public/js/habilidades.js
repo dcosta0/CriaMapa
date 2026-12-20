@@ -9,11 +9,12 @@
  * Organização do arquivo:
  *   1. Definição da árvore (ARVORE) e do progresso (stats / concluidas)
  *   2. Layout (posição de cada nó)
- *   3. Registro de eventos do jogo (passos, visitas, ações)
- *   4. Avaliação das missões
+ *   3. Registro de eventos do jogo (passos, visitas, ações, construções)
+ *   4. Avaliação das missões e receitas liberadas
  *   5. Renderização e tooltip
  */
 
+import { ITENS, CONSTRUCOES } from "./config.js";
 import { mostrarToast } from "./ui.js";
 
 const NS_SVG = "http://www.w3.org/2000/svg";
@@ -33,6 +34,12 @@ const elTooltip = document.getElementById("tooltip");
  *   { tipo: "coletar", item, alvo }            total coletado de um item
  *   { tipo: "biomas",  alvo }                  quantidade de biomas diferentes visitados
  *   { tipo: "visitar", bioma: "NEVE", alvo: 1 } visitar um bioma específico
+ *   { tipo: "construir", alvo }                total de construções feitas
+ *   { tipo: "melhorar",  alvo }                total de melhorias feitas
+ *
+ * `desbloqueia` (opcional): ids de receitas liberadas ao concluir a missão — uma
+ * chave de RECEITAS_ITENS (ferramentas) ou de CONSTRUCOES (ex.: "bau"), ver config.js.
+ * Receitas que nenhuma missão cita já nascem liberadas.
  */
 export const ARVORE = [
   { id: "passos10", titulo: "Primeiros passos", pais: [],
@@ -41,11 +48,13 @@ export const ARVORE = [
 
   { id: "primeira_acao", titulo: "Mãos à obra", pais: ["passos10"],
     descricao: "Execute sua primeira ação em um bloco.",
-    meta: { tipo: "acoes", alvo: 1 } },
+    meta: { tipo: "acoes", alvo: 1 },
+    desbloqueia: ["vara_pesca"] },
 
   { id: "lenhador", titulo: "Lenhador", pais: ["primeira_acao"],
     descricao: "Colete 10 madeiras.",
-    meta: { tipo: "coletar", item: "madeira", alvo: 10 } },
+    meta: { tipo: "coletar", item: "madeira", alvo: 10 },
+    desbloqueia: ["bau"] },
 
   { id: "minerador", titulo: "Minerador", pais: ["lenhador"],
     descricao: "Colete 10 pedras.",
@@ -53,7 +62,16 @@ export const ARVORE = [
 
   { id: "pescador", titulo: "Pescador", pais: ["primeira_acao"],
     descricao: "Pesque 5 peixes.",
-    meta: { tipo: "coletar", item: "peixe", alvo: 5 } },
+    meta: { tipo: "coletar", item: "peixe", alvo: 5 },
+    desbloqueia: ["lanca"] },
+
+  { id: "construtor", titulo: "Construtor", pais: ["lenhador"],
+    descricao: "Construa uma estrutura em um bloco vazio.",
+    meta: { tipo: "construir", alvo: 1 } },
+
+  { id: "aprimorador", titulo: "Aprimorador", pais: ["construtor"],
+    descricao: "Melhore uma construção (ou a sua casa) de nível.",
+    meta: { tipo: "melhorar", alvo: 1 } },
 
   { id: "explorador", titulo: "Explorador", pais: ["passos10"],
     descricao: "Visite 4 biomas diferentes.",
@@ -74,12 +92,36 @@ export const ARVORE = [
 
 /** Contadores que alimentam as metas. */
 function novasEstatisticas() {
-  return { passos: 0, acoes: 0, coletado: {}, biomas: new Set() };
+  return { passos: 0, acoes: 0, coletado: {}, biomas: new Set(), construcoes: 0, melhorias: 0 };
 }
 
 let stats = novasEstatisticas();
 const concluidas = new Set();   // ids das missões concluídas
 let jaMostrados = new Set();    // ids dos nós já desenhados (para animar só os novos)
+
+/** receita → missão que a libera (receitas sem missão já nascem liberadas) */
+const MISSAO_DA_RECEITA = new Map();
+for (const no of ARVORE) {
+  for (const receita of no.desbloqueia ?? []) MISSAO_DA_RECEITA.set(receita, no.id);
+}
+
+/** A receita (ferramenta ou construção) já está liberada para o jogador? */
+export function receitaLiberada(id) {
+  const missao = MISSAO_DA_RECEITA.get(id);
+  return !missao || concluidas.has(missao);
+}
+
+/** Função chamada quando uma missão é concluída (o main.js a usa para atualizar as ações). */
+let aoConcluirMissao = () => {};
+
+export function ouvirConclusaoDeMissoes(funcao) {
+  aoConcluirMissao = funcao;
+}
+
+/** Nome para exibir de uma receita (item ou construção). */
+function nomeDaReceita(id) {
+  return (CONSTRUCOES[id] ?? ITENS[id]).nome;
+}
 
 /* ================================ 2. LAYOUT ================================ */
 
@@ -160,6 +202,18 @@ export function registrarPasso(bioma) {
   avaliarMissoes();
 }
 
+/** O jogador construiu uma estrutura. */
+export function registrarConstrucao() {
+  stats.construcoes++;
+  avaliarMissoes();
+}
+
+/** O jogador subiu o nível de uma construção. */
+export function registrarMelhoria() {
+  stats.melhorias++;
+  avaliarMissoes();
+}
+
 /** O jogador executou uma ação e coletou `qtd` do `item`. */
 export function registrarAcao(item, qtd) {
   stats.acoes++;
@@ -177,6 +231,8 @@ function valorDaMeta(meta) {
     case "coletar": return stats.coletado[meta.item] || 0;
     case "biomas":  return stats.biomas.size;
     case "visitar": return stats.biomas.has(meta.bioma) ? 1 : 0;
+    case "construir": return stats.construcoes;
+    case "melhorar": return stats.melhorias;
     default:        return 0;
   }
 }
@@ -187,6 +243,7 @@ function valorDaMeta(meta) {
  */
 function avaliarMissoes(notificar = true) {
   let mudou;
+  let algumaConcluida = false;
   do {
     mudou = false;
     for (const no of ARVORE) {
@@ -194,12 +251,17 @@ function avaliarMissoes(notificar = true) {
       if (valorDaMeta(no.meta) >= no.meta.alvo) {
         concluidas.add(no.id);
         mudou = true;
-        if (notificar) mostrarToast(`🏆 Missão concluída: ${no.titulo}`);
+        algumaConcluida = true;
+        if (notificar) {
+          const liberou = (no.desbloqueia ?? []).map(nomeDaReceita).join(", ");
+          mostrarToast(`🏆 Missão concluída: ${no.titulo}` + (liberou ? ` · 🔓 Liberou: ${liberou}` : ""));
+        }
       }
     }
   } while (mudou);
 
   renderizarArvore();
+  if (algumaConcluida) aoConcluirMissao();
 }
 
 /* ========================= 5. RENDERIZAÇÃO E TOOLTIP ========================= */
@@ -294,6 +356,13 @@ function mostrarTooltip(no, alvo) {
   estado.textContent = feito ? "✅ Concluída" : "⏳ Em andamento";
 
   elTooltip.replaceChildren(titulo, descricao, progresso, estado);
+
+  if (no.desbloqueia?.length) {
+    const libera = document.createElement("div");
+    libera.classList.add("tooltip-progresso");
+    libera.textContent = `🔓 Libera: ${no.desbloqueia.map(nomeDaReceita).join(", ")}`;
+    elTooltip.appendChild(libera);
+  }
 
   // Posiciona acima da bolinha (ou abaixo, se faltar espaço), sem sair da tela
   elTooltip.hidden = false;

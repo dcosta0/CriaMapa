@@ -8,10 +8,11 @@
  *   1. Ruído (smoothstep, hash2D, ruidoSuave2D, fbm2D)
  *   2. Biomas (definirBioma)
  *   3. Rios (gerarRios)
- *   4. Orquestração (gerarMundo)
+ *   4. Conteúdo do bloco (sortearConteudo)
+ *   5. Orquestração (gerarMundo)
  */
 
-import { BIOMAS, LIMIARES } from "./config.js";
+import { BIOMAS, LIMIARES, CHANCE_CONTEUDO } from "./config.js";
 
 /* =============================== 1. RUÍDO =============================== */
 
@@ -189,13 +190,31 @@ function gerarRios(alturas, tamanho, quantidadeRios = 3) {
   return rios;
 }
 
-/* ============================ 4. ORQUESTRAÇÃO ============================ */
+/* ========================= 4. CONTEÚDO DO BLOCO ========================= */
 
 /**
- * Gera o mundo inteiro e devolve a matriz [y][x] de células { x, y, bioma, cor }.
+ * Sorteia o que há "neste bloco" (nada, árvore, animais ou pedra) de forma
+ * determinística: mesma seed e mesma posição dão sempre o mesmo resultado.
+ * As chances de cada conteúdo por bioma ficam em CHANCE_CONTEUDO (config.js).
+ */
+function sortearConteudo(bioma, x, y, seed) {
+  const sorteio = hash2D(x, y, seed + 777001);
+  let acumulado = 0;
+
+  for (const [conteudo, chance] of Object.entries(CHANCE_CONTEUDO[bioma])) {
+    acumulado += chance;
+    if (sorteio < acumulado) return conteudo;
+  }
+  return "nada";
+}
+
+/* ============================ 5. ORQUESTRAÇÃO ============================ */
+
+/**
+ * Gera o mundo inteiro e devolve a matriz [y][x] de células { x, y, bioma, cor, conteudo }.
  *
  * Passos: calcula elevação e umidade de cada bloco (com seeds diferentes, para não
- * ficarem idênticas) → traça os rios → define o bioma de cada bloco.
+ * ficarem idênticas) → traça os rios → define o bioma e o conteúdo de cada bloco.
  * A escala do ruído é proporcional ao tamanho, então mapas pequenos (ex.: 12×12)
  * também ganham variedade de biomas em vez de virar uma cor só.
  */
@@ -219,7 +238,7 @@ export function gerarMundo(tamanho, seed) {
     const linha = [];
     for (let x = 0; x < tamanho; x++) {
       const bioma = rios.has(`${x},${y}`) ? "RIO" : definirBioma(alturas[y][x], umidades[y][x]);
-      linha.push({ x, y, bioma, cor: BIOMAS[bioma].cor });
+      linha.push({ x, y, bioma, cor: BIOMAS[bioma].cor, conteudo: sortearConteudo(bioma, x, y, seed) });
     }
     matriz.push(linha);
   }
