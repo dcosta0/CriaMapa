@@ -1,13 +1,14 @@
 /**
  * jogo.js — Estado da partida e renderização da grade 5×5.
  *
- * Guarda a matriz do mundo, os jogadores da sala, as CONSTRUÇÕES e a posição de cada um.
- * Posições e construções são decididas pelo servidor; este módulo só aplica o que ele manda.
+ * Guarda a matriz do mundo, os jogadores da sala, as CONSTRUÇÕES, os PONTOS, o tempo que
+ * falta e a posição de cada um. Posições, construções, pontos e mudanças no mapa são
+ * decididos pelo servidor; este módulo só aplica o que ele manda.
  *
  * Organização do arquivo:
  *   1. Estado
- *   2. Ciclo de vida da partida (iniciar / encerrar)
- *   3. Jogadores
+ *   2. Ciclo de vida da partida (iniciar / encerrar) e relógio
+ *   3. Jogadores, pontos e mudanças no mapa
  *   4. Construções (variável acessível por código a todos os módulos)
  *   5. Consultas e movimento
  *   6. Renderização
@@ -17,6 +18,7 @@ import {
   TAMANHO_VISIVEL, CENTRO_VISIVEL, COR_LIMITE, BIOMAS, CONTEUDOS, CONSTRUCOES
 } from "./config.js";
 import { gerarMundo } from "./mundo.js";
+import { motivoBloqueioDeMovimento, motivoNaoPodeColocar } from "./regras.js";
 
 const elGrid = document.getElementById("grid5x5");
 const elGridVazio = document.getElementById("gridVazio");
@@ -25,6 +27,8 @@ const elInfoMatriz = document.getElementById("infoMatriz");
 const elInfoSeed = document.getElementById("infoSeed");
 const elInfoBioma = document.getElementById("infoBioma");
 const elInfoNeste = document.getElementById("infoNeste");
+const elInfoTempo = document.getElementById("infoTempo");
+const elInfoPontos = document.getElementById("infoPontos");
 
 const chave = (x, y) => `${x},${y}`;
 
@@ -40,6 +44,8 @@ function estadoInicial() {
     meuId: null,
     hostId: null,
     jogadores: new Map(),             // id → { id, nome, x, y, cor }
+    pontos: new Map(),                // id do jogador → pontos (valor das construções dele)
+    fimEm: 0,                         // instante (ms, relógio local) em que a partida acaba
     construcoes: new Map(),           // donoId → [construção, ...]  (lista de cada jogador)
     construcoesPorPosicao: new Map()  // "x,y" → construção          (consulta rápida por bloco)
   };
@@ -50,7 +56,10 @@ let estado = estadoInicial();
 /* ====================== 2. CICLO DE VIDA DA PARTIDA ====================== */
 
 /** Começa a partida com os dados enviados pelo servidor (gera o mundo localmente). */
-export function iniciarJogo({ seed, tamanho, meuId, hostId, jogadores, construcoes = [] }) {
+export function iniciarJogo({
+  seed, tamanho, meuId, hostId, jogadores,
+  construcoes = [], alteracoes = [], pontos = {}, restanteMs = 0
+}) {
   estado = {
     ...estadoInicial(),
     ativo: true,
@@ -59,23 +68,63 @@ export function iniciarJogo({ seed, tamanho, meuId, hostId, jogadores, construco
     seed,
     meuId,
     hostId,
-    jogadores: new Map(jogadores.map((j) => [j.id, { ...j }]))
+    jogadores: new Map(jogadores.map((j) => [j.id, { ...j }])),
+    fimEm: Date.now() + restanteMs
   };
+  alteracoes.forEach((a) => { estado.matriz[a.y][a.x].conteudo = a.conteudo; });
   construcoes.forEach(guardarConstrucao);
+  guardarPontos(pontos);
+
+  iniciarRelogio();
   renderizarGrade();
 }
 
 /** Encerra a partida e limpa a tela. */
 export function encerrarJogo() {
+  pararRelogio();
   estado = estadoInicial();
+  atualizarRelogio();
   renderizarGrade();
+}
+
+/* ---- Relógio: conta o tempo que falta (o servidor é quem encerra a partida) ---- */
+
+let relogio = null;
+
+function iniciarRelogio() {
+  pararRelogio();
+  relogio = setInterval(atualizarRelogio, 1000);
+  atualizarRelogio();
+}
+
+function pararRelogio() {
+  clearInterval(relogio);
+  relogio = null;
+}
+
+/** Milissegundos que faltam para o fim da partida. */
+export function obterRestanteMs() {
+  return Math.max(0, estado.fimEm - Date.now());
+}
+
+function atualizarRelogio() {
+  if (!estado.ativo) {
+    elInfoTempo.textContent = "⏱️ Tempo: -";
+    elInfoTempo.classList.remove("urgente");
+    return;
+  }
+  const total = Math.ceil(obterRestanteMs() / 1000);
+  const minutos = String(Math.floor(total / 60)).padStart(2, "0");
+  const segundos = String(total % 60).padStart(2, "0");
+  elInfoTempo.textContent = `⏱️ Tempo: ${minutos}:${segundos}`;
+  elInfoTempo.classList.toggle("urgente", total <= 60);
 }
 
 export function estaAtivo() {
   return estado.ativo;
 }
 
-/* ============================== 3. JOGADORES ============================== */
+/* ================= 3. JOGADORES, PONTOS E MUDANÇAS NO MAPA ================= */
 
 export function adicionarJogador(jogador) {
   estado.jogadores.set(jogador.id, { ...jogador });
@@ -98,6 +147,29 @@ export function atualizarPosicao(id, x, y) {
   if (!jogador) return;
   jogador.x = x;
   jogador.y = y;
+}
+
+/** Converte { id: pontos } (vindo do servidor) para o Map do estado. */
+function guardarPontos(pontos) {
+  estado.pontos = new Map(Object.entries(pontos).map(([id, valor]) => [Number(id), valor]));
+}
+
+/** Pontos atuais de cada jogador (atualizados pelo servidor). */
+export function atualizarPontos(pontos) {
+  guardarPontos(pontos);
+  renderizarGrade();
+}
+
+export function obterPontos(id) {
+  return estado.pontos.get(id) ?? 0;
+}
+
+/** Um objeto do mapa mudou (ex.: a árvore foi destruída e o bloco virou "nada"). */
+export function alterarConteudo(x, y, conteudo) {
+  const celula = estado.matriz[y]?.[x];
+  if (!celula) return;
+  celula.conteudo = conteudo;
+  renderizarGrade();
 }
 
 /* ============================== 4. CONSTRUÇÕES ============================== */
@@ -195,13 +267,27 @@ export function descreverNesteBloco(bloco) {
   return `${def.nome} de ${construcao.donoNome}`;
 }
 
-/** Indica se andar (dx, dy) a partir da posição atual não sai do mapa. */
-export function podeMover(dx, dy) {
+/**
+ * Por que NÃO dá para andar (dx, dy) a partir daqui? Devolve null se dá, "limite" se
+ * sairia do mapa, ou o texto do motivo (ex.: oceano sem passar por um porto).
+ */
+export function motivoBloqueioMovimento(dx, dy) {
   const eu = obterMeuJogador();
-  if (!estado.ativo || !eu) return false;
+  if (!estado.ativo || !eu) return "limite";
+
   const x = eu.x + dx;
   const y = eu.y + dy;
-  return x >= 0 && x < estado.tamanho && y >= 0 && y < estado.tamanho;
+  if (x < 0 || x >= estado.tamanho || y < 0 || y >= estado.tamanho) return "limite";
+
+  const origemTemPorto = obterConstrucaoNaPosicao(eu.x, eu.y)?.tipo === "porto";
+  return motivoBloqueioDeMovimento(estado.matriz[eu.y][eu.x], estado.matriz[y][x], origemTemPorto);
+}
+
+/** Por que NÃO dá para colocar `tipo` no bloco atual por causa do terreno (ou null se dá). */
+export function avaliarColocacao(tipo) {
+  const eu = obterMeuJogador();
+  if (!estado.ativo || !eu) return "Entre em uma sala primeiro.";
+  return motivoNaoPodeColocar(tipo, estado.matriz, eu.x, eu.y, estado.construcoesPorPosicao.has(chave(eu.x, eu.y)));
 }
 
 /* ============================= 6. RENDERIZAÇÃO ============================= */
@@ -312,6 +398,7 @@ export function renderizarGrade() {
     elInfoSeed.textContent = "Seed: -";
     elInfoBioma.textContent = "Bioma: -";
     elInfoNeste.textContent = "Neste bloco: -";
+    elInfoPontos.textContent = "⭐ Pontos: -";
     return;
   }
 
@@ -324,6 +411,7 @@ export function renderizarGrade() {
   elInfoSeed.textContent = `Seed: ${estado.seed}`;
   elInfoBioma.textContent = `Bioma: ${BIOMAS[blocoAtual.bioma].nome}`;
   elInfoNeste.textContent = `Neste bloco: ${descreverNesteBloco(blocoAtual)}`;
+  elInfoPontos.textContent = `⭐ Pontos: ${obterPontos(estado.meuId)}`;
 
   const outrosPorPosicao = agruparOutrosPorPosicao();
   const blocos = [];

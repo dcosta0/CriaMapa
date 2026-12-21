@@ -6,24 +6,25 @@
  * clicar nelas só mostra esse motivo.
  *
  * Seções do painel:
- *   • Coleta     — ações da lista ACOES (dependem do bioma e do "Neste bloco")
- *   • Construir  — em blocos "nada": construções liberadas na árvore de habilidades
- *   • Fabricar   — na casa do jogador: ferramentas liberadas na árvore
+ *   • Coleta     — ações de ACOES_COLETA (dependem do bioma e do "Neste bloco"); podem esgotar o objeto
+ *   • Colocar    — construções fabricadas (inventário) em blocos onde o terreno permite
+ *   • Fabricar   — na casa: ferramentas e construções (liberadas na árvore E pelo nível da casa)
  *   • Estrutura  — em construção própria: melhorar e destruir
  *
  * Organização do arquivo:
- *   1. Lista de ações de coleta   3. Botões e seções
- *   2. Coleta (regras e execução) 4. Painel completo
+ *   1. Callback  2. Coleta  3. Botões e seções  4. Painel completo
  */
 
-import { ITENS, CONSTRUCOES, RECEITAS_ITENS, BIOMAS, BIOMAS_SEM_CONSTRUCAO } from "./config.js";
+import { ITENS, CONSTRUCOES, RECEITAS_ITENS, BIOMAS, ACOES_COLETA } from "./config.js";
+import { acaoCombinaComBloco, sortearRaro } from "./regras.js";
 import { sortearInteiro } from "./util.js";
 import { inventarioJogador } from "./inventario.js";
-import { obterBlocoAtual, obterMeuId, descreverNesteBloco } from "./jogo.js";
+import { obterBlocoAtual, obterMeuId, descreverNesteBloco, avaliarColocacao } from "./jogo.js";
 import { receitaLiberada } from "./habilidades.js";
 import {
-  estaAguardando, formatarItens, planoDeConstrucao, construir, melhorar, destruir, fabricar,
-  motivoBloqueioConstruir, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar
+  estaAguardando, formatarItens, melhorar, destruir, fabricar, colocar, solicitarAoServidor,
+  receitaDisponivel, receitasDoNivelDaCasa,
+  motivoBloqueioColocar, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar
 } from "./construcoes.js";
 import { mostrarToast } from "./ui.js";
 
@@ -31,69 +32,7 @@ const elContexto = document.getElementById("acoesContexto");
 const elLista = document.getElementById("listaAcoes");
 const elLog = document.getElementById("acoesLog");
 
-/* ======================== 1. LISTA DE AÇÕES DE COLETA ======================== */
-
-/**
- * Cada ação de coleta:
- *   id, nome, icone, descricao
- *   conteudos        "Neste bloco" exigido (arvore, animais, pedra) — ações só funcionam
- *                    em blocos que tenham algo, nunca em "nada"
- *   qualquerConteudo true = não depende do "Neste bloco" (só gelo e areia)
- *   biomas           (opcional) chaves de bioma onde a ação existe
- *   requer           (opcional) item que precisa estar no inventário do jogador
- *   gera             { item, min, max } — item (ver ITENS) e faixa de quantidade sorteada
- */
-const ACOES = [
-  { id: "colher_frutas", nome: "Colher frutas", icone: "🍎",
-    descricao: "Procura frutas na árvore.",
-    conteudos: ["arvore"], biomas: ["PLANICIE", "FLORESTA"],
-    gera: { item: "fruta", min: 1, max: 2 } },
-
-  { id: "juntar_gravetos", nome: "Juntar gravetos", icone: "🌿",
-    descricao: "Recolhe galhos caídos perto da árvore.",
-    conteudos: ["arvore"], biomas: ["PLANICIE", "FLORESTA", "MONTANHA", "NEVE"],
-    gera: { item: "madeira", min: 1, max: 1 } },
-
-  { id: "cortar_arvore", nome: "Cortar árvore", icone: "🪓",
-    descricao: "Derruba a árvore para pegar madeira.",
-    conteudos: ["arvore"], biomas: ["PLANICIE", "FLORESTA", "MONTANHA", "NEVE"],
-    requer: "machado",
-    gera: { item: "madeira", min: 2, max: 4 } },
-
-  { id: "colher_cacto", nome: "Colher cacto", icone: "🌵",
-    descricao: "Corta um cacto com cuidado.",
-    conteudos: ["arvore"], biomas: ["DESERTO"],
-    gera: { item: "cacto", min: 1, max: 2 } },
-
-  { id: "minerar_pedra", nome: "Quebrar pedra", icone: "⛏️",
-    descricao: "Quebra a pedra deste bloco.",
-    conteudos: ["pedra"],
-    requer: "picareta",
-    gera: { item: "pedra", min: 1, max: 3 } },
-
-  { id: "pescar", nome: "Pescar", icone: "🎣",
-    descricao: "Pesca os animais da água.",
-    conteudos: ["animais"], biomas: ["RIO", "OCEANO", "PRAIA"],
-    requer: "vara_pesca",
-    gera: { item: "peixe", min: 1, max: 2 } },
-
-  { id: "cacar", nome: "Caçar", icone: "🏹",
-    descricao: "Caça os animais deste bloco.",
-    conteudos: ["animais"], biomas: ["DESERTO", "PLANICIE", "FLORESTA", "MONTANHA", "NEVE"],
-    requer: "lanca",
-    gera: { item: "carne", min: 1, max: 2 } },
-
-  // Exceções: funcionam mesmo em blocos "nada"
-  { id: "quebrar_gelo", nome: "Quebrar gelo", icone: "🧊",
-    descricao: "Lasca blocos de gelo da neve.",
-    qualquerConteudo: true, biomas: ["NEVE"],
-    gera: { item: "gelo", min: 1, max: 2 } },
-
-  { id: "coletar_areia", nome: "Coletar areia", icone: "🏖️",
-    descricao: "Enche as mãos de areia.",
-    qualquerConteudo: true, biomas: ["PRAIA", "DESERTO"],
-    gera: { item: "areia", min: 2, max: 4 } }
-];
+/* As ações de coleta (ACOES_COLETA) ficam em config.js, junto com a chance de destruir o objeto do bloco. */
 
 /** Função chamada depois de cada coleta bem-sucedida: ({ acao, item, qtd }) => void */
 let aoExecutar = () => {};
@@ -105,17 +44,8 @@ export function inicializarAcoes(callback) {
 
 /* ===================== 2. COLETA (REGRAS E EXECUÇÃO) ===================== */
 
-/** A ação de coleta existe neste bloco? (bioma certo e "Neste bloco" compatível) */
-function acaoCombinaComBloco(acao, bloco) {
-  if (acao.biomas && !acao.biomas.includes(bloco.bioma)) return false;
-  if (acao.qualquerConteudo) return true;
-
-  const conteudoEfetivo = bloco.construcao ? "construcao" : bloco.conteudo;
-  return acao.conteudos.includes(conteudoEfetivo);
-}
-
-/** Executa a coleta: sorteia o ganho, guarda no inventário e avisa os outros módulos. */
-function executarAcao(acao) {
+/** Aplica o ganho da coleta no inventário e avisa os outros módulos. `destruido`: o objeto do bloco sumiu. */
+function aplicarColeta(acao, destruido = false) {
   const { item, min, max } = acao.gera;
   const sorteado = sortearInteiro(min, max);
   const sobra = inventarioJogador.adicionar(item, sorteado);
@@ -124,15 +54,36 @@ function executarAcao(acao) {
   if (coletado <= 0) {
     elLog.textContent = "Inventário cheio! Nada coube.";
     mostrarToast("🎒 Inventário cheio!");
-    return;
+  } else {
+    const info = ITENS[item];
+    elLog.textContent =
+      `${acao.icone} ${acao.nome}: +${coletado} ${info.icone} ${info.nome}` +
+      (sobra > 0 ? ` (${sobra} não couberam)` : "");
   }
 
-  const info = ITENS[item];
-  elLog.textContent =
-    `${acao.icone} ${acao.nome}: +${coletado} ${info.icone} ${info.nome}` +
-    (sobra > 0 ? ` (${sobra} não couberam)` : "");
+  // Chance de raridade ao quebrar pedra
+  if (acao.raro && Math.random() < acao.raro) {
+    const raro = sortearRaro();
+    if (inventarioJogador.cabe(raro, 1)) {
+      inventarioJogador.adicionar(raro, 1);
+      mostrarToast(`✨ Você encontrou ${ITENS[raro].icone} ${ITENS[raro].nome}!`);
+    }
+  }
 
-  aoExecutar({ acao, item, qtd: coletado });
+  if (destruido) {
+    mostrarToast(`💨 ${acao.destruicaoTexto ?? "O objeto deste bloco se esgotou e sumiu."}`);
+  }
+  if (coletado > 0) aoExecutar({ acao, item, qtd: coletado });
+}
+
+/** Executa a ação: as que dependem do objeto do bloco passam pelo servidor (ele sorteia a destruição). */
+function executarAcao(acao) {
+  if (acao.qualquerConteudo) return aplicarColeta(acao);
+  if (!inventarioJogador.cabe(acao.gera.item, 1)) {
+    elLog.textContent = "Inventário cheio! Nada coube.";
+    return mostrarToast("🎒 Inventário cheio!");
+  }
+  solicitarAoServidor({ tipo: "coletar", acao: acao.id }, (resp) => aplicarColeta(acao, !!resp?.destruido));
 }
 
 /** Botão de uma ação de coleta; fica apagado se faltar a ferramenta exigida. */
@@ -141,6 +92,8 @@ function criarBotaoDeColeta(acao, aguardando) {
   const faixa = acao.gera.min === acao.gera.max ? `${acao.gera.min}` : `${acao.gera.min}–${acao.gera.max}`;
 
   let detalhe = `Rende: ${info.icone} ${faixa} ${info.nome}`;
+  if (acao.chanceDestruir) detalhe += ` · ${Math.round(acao.chanceDestruir * 100)}% de esgotar o bloco`;
+  if (acao.raro) detalhe += ` · ${Math.round(acao.raro * 100)}% de item raro`;
   let motivo = aguardando ? "Aguardando o servidor…" : null;
 
   if (acao.requer) {
@@ -231,28 +184,26 @@ function criarNota(texto) {
   return nota;
 }
 
-/** Botões para construir as construções liberadas (em blocos "nada"). */
-function criarBotoesDeConstruir(bloco, aguardando) {
+/** Botões para COLOCAR construções que o jogador pode ter (só aparecem se o terreno serve). */
+function criarBotoesDeColocar(aguardando) {
   return Object.entries(CONSTRUCOES)
-    .filter(([tipo]) => tipo !== "casa" && receitaLiberada(tipo))
+    .filter(([tipo, def]) => tipo !== "casa" && (receitaLiberada(tipo) || inventarioJogador.contar(def.item) > 0))
+    .filter(([tipo]) => avaliarColocacao(tipo) === null)
     .map(([tipo, def]) => {
-      const plano = planoDeConstrucao(tipo, bloco);
-      const detalhe = plano.usaItemGuardado
-        ? `Usa: ${formatarItens(plano.custo)} (guardado)`
-        : `Custo: ${formatarItens(plano.custo)}`;
-
+      const emPedra = def.nivelEmPedra ? ` · em pedra começa no nível ${def.nivelEmPedra}` : "";
       return criarBotao({
-        icone: def.icone, nome: `Construir ${def.nome}`, descricao: def.descricao, detalhe,
-        motivo: aguardando ? "Aguardando o servidor…" : motivoBloqueioConstruir(tipo, bloco),
-        aoClicar: () => construir(tipo)
+        icone: def.icone, nome: `Colocar ${def.nome}`, descricao: def.descricao,
+        detalhe: `Usa 1 ${ITENS[def.item].icone} ${ITENS[def.item].nome} do inventário${emPedra}`,
+        motivo: aguardando ? "Aguardando o servidor…" : motivoBloqueioColocar(tipo),
+        aoClicar: () => colocar(tipo)
       });
     });
 }
 
-/** Botões para fabricar as ferramentas liberadas (só na casa do jogador). */
+/** Botões para fabricar o que está disponível (só na casa): ferramentas e construções. */
 function criarBotoesDeFabricar(bloco, aguardando) {
   return Object.entries(RECEITAS_ITENS)
-    .filter(([id]) => receitaLiberada(id))
+    .filter(([id]) => receitaDisponivel(id))
     .map(([id, receita]) => {
       const item = ITENS[receita.item];
       return criarBotao({
@@ -262,6 +213,25 @@ function criarBotoesDeFabricar(bloco, aguardando) {
         aoClicar: () => fabricar(id)
       });
     });
+}
+
+/** Resumo do que a melhoria muda (pontos, armazenamento, produção, receitas da casa). */
+function descreverMelhoria(construcao, def) {
+  const atual = def.niveis[construcao.nivel - 1];
+  const proximo = def.niveis[construcao.nivel];
+  if (!proximo) return "Já está no nível máximo.";
+
+  const partes = [`+${proximo.pontos - atual.pontos} pontos`];
+  if (proximo.slots) partes.push(`armazenamento ${atual.slots} → ${proximo.slots} espaços`);
+  if (proximo.intervaloSeg) {
+    partes.push(`produz a cada ${atual.intervaloSeg}s → ${proximo.intervaloSeg}s`);
+    partes.push(`item raro ${Math.round(atual.chanceRara * 100)}% → ${Math.round(proximo.chanceRara * 100)}%`);
+  }
+  if (construcao.tipo === "casa") {
+    const novas = receitasDoNivelDaCasa(construcao.nivel + 1).map((id) => ITENS[RECEITAS_ITENS[id].item].nome);
+    if (novas.length) partes.push(`Libera: ${novas.join(", ")}`);
+  }
+  return partes.join(" · ");
 }
 
 /** Botões de melhorar (e destruir, se permitido) a construção própria do bloco. */
@@ -274,9 +244,7 @@ function criarBotoesDeEstrutura(bloco, aguardando) {
   botoes.push(criarBotao({
     icone: "⬆️",
     nome: proximo ? `Melhorar para o nível ${construcao.nivel + 1}` : "Melhorar",
-    descricao: proximo
-      ? `Armazenamento: ${def.niveis[construcao.nivel - 1].slots} → ${proximo.slots} espaços.`
-      : "Já está no nível máximo.",
+    descricao: descreverMelhoria(construcao, def),
     detalhe: proximo ? `Custo: ${formatarItens(proximo.custo)}` : `Nível ${construcao.nivel} (máximo)`,
     motivo: aguardando ? "Aguardando o servidor…" : motivoBloqueioMelhorar(bloco),
     aoClicar: melhorar
@@ -285,8 +253,9 @@ function criarBotoesDeEstrutura(bloco, aguardando) {
   if (def.destruivel) {
     botoes.push(criarBotao({
       icone: "💥", nome: `Destruir ${def.nome}`,
-      descricao: "A construção volta ao inventário no nível básico (sem melhorias).",
-      detalhe: `Devolve 1 ${ITENS[def.item].icone} ${ITENS[def.item].nome} (o armazenamento precisa estar vazio)`,
+      descricao: "A construção volta ao inventário no nível básico e seus pontos são perdidos.",
+      detalhe: `Devolve 1 ${ITENS[def.item].icone} ${ITENS[def.item].nome}` +
+        (def.niveis[0].slots ? " (o armazenamento precisa estar vazio)" : ""),
       motivo: aguardando ? "Aguardando o servidor…" : motivoBloqueioDestruir(bloco),
       aoClicar: destruir
     }));
@@ -318,8 +287,8 @@ export function atualizarAcoes() {
   const elementos = [];
 
   // Coleta (não depende de construção, exceto pelas regras de conteúdo)
-  const coleta = ACOES
-    .filter((acao) => acaoCombinaComBloco(acao, bloco))
+  const coleta = ACOES_COLETA
+    .filter((acao) => acaoCombinaComBloco(acao, bloco, !!construcao))
     .map((acao) => criarBotaoDeColeta(acao, aguardando));
   if (coleta.length) elementos.push(criarSecao("Coleta", coleta));
 
@@ -333,15 +302,9 @@ export function atualizarAcoes() {
       if (botoesDeFabricar.length) elementos.push(criarSecao("Fabricar", botoesDeFabricar));
     }
     elementos.push(criarSecao("Estrutura", criarBotoesDeEstrutura(bloco, aguardando)));
-  } else if (bloco.conteudo === "nada") {
-    if (BIOMAS_SEM_CONSTRUCAO.includes(bloco.bioma)) {
-      elementos.push(criarNota("Não é possível construir na água."));
-    } else {
-      const construcoes = criarBotoesDeConstruir(bloco, aguardando);
-      elementos.push(construcoes.length
-        ? criarSecao("Construir", construcoes)
-        : criarNota("Nenhuma construção liberada ainda. Avance na árvore de habilidades."));
-    }
+  } else {
+    const colocar = criarBotoesDeColocar(aguardando);
+    if (colocar.length) elementos.push(criarSecao("Colocar", colocar));
   }
 
   if (elementos.length === 0) {

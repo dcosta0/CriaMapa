@@ -1,30 +1,37 @@
 /**
- * construcoes.js — Lógica do cliente para fabricar, construir, melhorar e destruir.
+ * construcoes.js — Lógica do cliente para fabricar, colocar, melhorar e destruir construções
+ * (e para pedir ao servidor as coletas que dependem do bloco).
  *
- * Materiais: saem primeiro do inventário do jogador e depois do armazenamento da casa
- * (veja MATERIAIS_DA_CASA_A_DISTANCIA em config.js). Ferramentas contam só no inventário
- * do jogador.
+ * Fluxo das construções:
+ *   1. Na CASA, o jogador FABRICA a construção (vira um item no inventário), gastando
+ *      materiais do inventário e do armazenamento da casa.
+ *   2. Em um bloco válido, ele COLOCA a construção (gasta o item). O servidor valida o terreno.
+ *   3. Depois pode MELHORAR (gasta materiais, rende mais pontos) ou DESTRUIR (a construção
+ *      volta ao inventário no nível básico; os pontos dela deixam de valer).
  *
- * Construir, melhorar e destruir dependem do servidor (ele valida o mundo). O fluxo é:
- *   1. o cliente checa os materiais e envia o pedido;
- *   2. enquanto espera a resposta, os botões ficam travados (`estaAguardando`);
- *   3. em "acao_ok" o cliente cobra os materiais e aplica o efeito;
- *      em "acao_negada" só mostra o motivo, sem gastar nada.
+ * Colocar, melhorar, destruir e coletar dependem do servidor:
+ *   • o cliente confere o que pode e envia o pedido;
+ *   • enquanto espera a resposta, os botões ficam travados (`estaAguardando`);
+ *   • em "acao_ok" o cliente cobra o custo e aplica o efeito; em "acao_negada" só mostra
+ *     o motivo, sem gastar nada.
  *
  * Organização do arquivo:
- *   1. Materiais (contar, faltar, pagar)   4. Construir
+ *   1. Materiais (contar, faltar, pagar)   4. Colocar
  *   2. Pedidos ao servidor                  5. Melhorar e destruir
- *   3. Fabricar itens
+ *   3. Receitas e fabricação
  */
 
 import {
-  CONSTRUCOES, RECEITAS_ITENS, ITENS, BIOMAS_SEM_CONSTRUCAO, MATERIAIS_DA_CASA_A_DISTANCIA
+  CONSTRUCOES, RECEITAS_ITENS, ITENS, MATERIAIS_DA_CASA_A_DISTANCIA
 } from "./config.js";
-import { obterBlocoAtual, obterMeuId, obterMinhaCasa, obterConstrucaoNaPosicao } from "./jogo.js";
+import { pontosDaConstrucao } from "./regras.js";
+import {
+  obterBlocoAtual, obterMeuId, obterMinhaCasa, obterConstrucaoNaPosicao, avaliarColocacao
+} from "./jogo.js";
 import {
   inventarioJogador, obterArmazenamento, criarArmazenamento, removerArmazenamento
 } from "./inventario.js";
-import { registrarConstrucao, registrarMelhoria } from "./habilidades.js";
+import { registrarConstrucao, registrarMelhoria, receitaLiberada } from "./habilidades.js";
 import { mostrarToast } from "./ui.js";
 
 /* ================================ 1. MATERIAIS ================================ */
@@ -105,7 +112,11 @@ export function reiniciarPendencias() {
   pendente = null;
 }
 
-function solicitar(mensagem, aoConfirmar) {
+/**
+ * Envia um pedido ao servidor e trava as ações até a resposta.
+ * `aoConfirmar(resposta)` roda só se o servidor responder "acao_ok".
+ */
+export function solicitarAoServidor(mensagem, aoConfirmar) {
   if (pendente) return;
   pendente = { aoConfirmar };
   enviarAoServidor(mensagem);
@@ -113,20 +124,40 @@ function solicitar(mensagem, aoConfirmar) {
 }
 
 /** Chamado pelo main.js quando chega "acao_ok" ou "acao_negada". */
-export function tratarResultado(ok, motivo) {
+export function tratarResultado(ok, motivo, resposta) {
   const atual = pendente;
   pendente = null;
   if (!atual) return;
 
   if (ok) {
-    atual.aoConfirmar();
+    atual.aoConfirmar(resposta);
   } else {
     mostrarToast(`⚠️ ${motivo || "O servidor negou a ação."}`);
   }
   aoAtualizar();
 }
 
-/* ============================== 3. FABRICAR ITENS ============================== */
+/* ========================== 3. RECEITAS E FABRICAÇÃO ========================== */
+
+/** Nível atual da casa do jogador. */
+export function nivelDaCasa() {
+  return obterMinhaCasa()?.nivel ?? 1;
+}
+
+/**
+ * A receita aparece para o jogador? Precisa estar liberada na árvore de habilidades
+ * E a casa precisa ter o nível exigido (melhorar a casa traz receitas novas).
+ */
+export function receitaDisponivel(id) {
+  return receitaLiberada(id) && nivelDaCasa() >= (RECEITAS_ITENS[id].nivelCasa ?? 1);
+}
+
+/** Receitas que passam a aparecer quando a casa chega ao `nivel` (ex.: [“pedreira”, “porto”]). */
+export function receitasDoNivelDaCasa(nivel) {
+  return Object.entries(RECEITAS_ITENS)
+    .filter(([, receita]) => receita.nivelCasa === nivel)
+    .map(([id]) => id);
+}
 
 /** Motivo pelo qual NÃO dá para fabricar agora (ou null se dá). */
 export function motivoBloqueioFabricar(id, bloco) {
@@ -140,7 +171,7 @@ export function motivoBloqueioFabricar(id, bloco) {
   return null;
 }
 
-/** Fabrica o item (acontece só no cliente: não depende do servidor). */
+/** Fabrica o item na casa (só no cliente: não depende do servidor). */
 export function fabricar(id) {
   const bloco = obterBlocoAtual();
   const motivo = motivoBloqueioFabricar(id, bloco);
@@ -152,46 +183,44 @@ export function fabricar(id) {
   mostrarToast(`🔨 ${ITENS[receita.item].nome} fabricado!`);
 }
 
-/* ================================= 4. CONSTRUIR ================================= */
+/* ================================= 4. COLOCAR ================================= */
 
 /**
- * O que a construção vai custar agora: se o jogador tiver a construção guardada
- * (uma que ele destruiu antes), gasta 1 desse item; senão, gasta os materiais.
+ * Motivo pelo qual NÃO dá para colocar `tipo` agora (ou null se dá): o terreno precisa
+ * servir (regras.js) e a construção precisa estar no inventário do jogador.
  */
-export function planoDeConstrucao(tipo, bloco) {
-  const def = CONSTRUCOES[tipo];
-  if (def.item && contarMaterial(def.item, bloco) > 0) {
-    return { custo: { [def.item]: 1 }, usaItemGuardado: true };
+export function motivoBloqueioColocar(tipo) {
+  const terreno = avaliarColocacao(tipo);
+  if (terreno) return terreno;
+
+  const item = ITENS[CONSTRUCOES[tipo].item];
+  if (inventarioJogador.contar(CONSTRUCOES[tipo].item) === 0) {
+    return `Você não tem ${item.icone} ${item.nome} no inventário. Fabrique-o na casa.`;
   }
-  return { custo: def.custo, usaItemGuardado: false };
-}
-
-/** Motivo pelo qual NÃO dá para construir `tipo` no bloco atual (ou null se dá). */
-export function motivoBloqueioConstruir(tipo, bloco) {
-  if (bloco.construcao) return "Já existe uma construção neste bloco.";
-  if (bloco.conteudo !== "nada") return "Só é possível construir em blocos com 'nada'.";
-  if (BIOMAS_SEM_CONSTRUCAO.includes(bloco.bioma)) return "Não é possível construir na água.";
-
-  const falta = calcularFalta(planoDeConstrucao(tipo, bloco).custo, bloco);
-  if (falta.length) return `Faltam: ${formatarFalta(falta)}`;
   return null;
 }
 
-export function construir(tipo) {
+/** Coloca a construção do inventário no bloco atual. */
+export function colocar(tipo) {
   const bloco = obterBlocoAtual();
-  const motivo = motivoBloqueioConstruir(tipo, bloco);
+  const motivo = motivoBloqueioColocar(tipo);
   if (motivo) return mostrarToast(`🔒 ${motivo}`);
 
   const def = CONSTRUCOES[tipo];
-  const plano = planoDeConstrucao(tipo, bloco);
   const { x, y } = bloco;
 
-  solicitar({ tipo: "construir", construcao: tipo }, () => {
-    pagar(plano.custo, bloco);
+  solicitarAoServidor({ tipo: "construir", construcao: tipo }, () => {
+    inventarioJogador.remover(def.item, 1);
+
     const nova = obterConstrucaoNaPosicao(x, y);
-    if (nova) criarArmazenamento(nova.id, def.niveis[0].slots);
+    const slots = nova && def.niveis[nova.nivel - 1].slots;
+    if (nova && slots) criarArmazenamento(nova.id, slots);
+
     registrarConstrucao();
-    mostrarToast(`${def.icone} ${def.nome} construído!`);
+    mostrarToast(
+      `${def.icone} ${def.nome} colocado (nível ${nova?.nivel ?? 1})! ` +
+      `+${nova ? pontosDaConstrucao(nova) : 0} pontos`
+    );
   });
 }
 
@@ -216,13 +245,16 @@ export function melhorar() {
   if (motivo) return mostrarToast(`🔒 ${motivo}`);
 
   const def = CONSTRUCOES[construcao.tipo];
+  const atual = def.niveis[construcao.nivel - 1];
   const proximo = def.niveis[construcao.nivel];
 
-  solicitar({ tipo: "melhorar" }, () => {
+  solicitarAoServidor({ tipo: "melhorar" }, () => {
     pagar(proximo.custo, bloco);
-    obterArmazenamento(construcao.id)?.ampliar(proximo.slots);
+    if (proximo.slots) obterArmazenamento(construcao.id)?.ampliar(proximo.slots);
     registrarMelhoria();
-    mostrarToast(`⬆️ ${def.nome} agora no nível ${construcao.nivel + 1}!`);
+    mostrarToast(
+      `⬆️ ${def.nome} agora no nível ${construcao.nivel + 1}! +${proximo.pontos - atual.pontos} pontos`
+    );
   });
 }
 
@@ -241,7 +273,7 @@ export function motivoBloqueioDestruir(bloco) {
   return null;
 }
 
-/** Destrói a construção: ela volta ao inventário no nível básico (melhorias são perdidas). */
+/** Destrói a construção: ela volta ao inventário no nível básico (melhorias e pontos são perdidos). */
 export function destruir() {
   const bloco = obterBlocoAtual();
   const construcao = bloco?.construcao;
@@ -252,7 +284,7 @@ export function destruir() {
 
   const def = CONSTRUCOES[construcao.tipo];
 
-  solicitar({ tipo: "destruir" }, () => {
+  solicitarAoServidor({ tipo: "destruir" }, () => {
     removerArmazenamento(construcao.id);
     if (def.item) inventarioJogador.adicionar(def.item, 1);
     mostrarToast(`💥 ${def.nome} destruído e guardado no inventário.`);

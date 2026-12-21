@@ -8,27 +8,37 @@
  *  3. Validar e retransmitir os movimentos (o servidor é a autoridade das posições).
  *  4. Guardar as CONSTRUÇÕES de cada sala (casas, baús...) e validar construir,
  *     melhorar e destruir.
+ *  5. Controlar o TEMPO da partida (escolhido pelo host), a PONTUAÇÃO (valor das
+ *     construções de cada jogador) e o PLACAR final, quando a sala é encerrada.
+ *  6. Manter o mundo vivo: coletar de árvores, pedras e animais pode destruí-los.
  *
  * O mapa NÃO trafega pela rede: só a seed e o tamanho. O servidor e cada cliente
  * geram o mesmo mundo com o mesmo código (public/js/mundo.js).
  *
  * ---------------------------- PROTOCOLO (JSON) ----------------------------
  * Cliente → Servidor
- *   { tipo: "entrar", sala, nome, seed, tamanho }   entra (ou cria) uma sala
+ *   { tipo: "entrar", sala, nome, seed, tamanho, duracao }   entra (ou cria) uma sala
+ *                                                   (seed, tamanho e duracao em minutos: só do host)
  *   { tipo: "mover", dx, dy }                       andar 1 bloco (dx/dy: -1, 0 ou 1)
- *   { tipo: "construir", construcao }               constrói (ex.: "bau") no bloco atual
+ *   { tipo: "construir", construcao }               coloca uma construção (ex.: "bau") no bloco atual
+ *   { tipo: "coletar", acao }                       faz uma ação de coleta que depende do bloco
  *   { tipo: "melhorar" }                            sobe 1 nível a construção do bloco atual
  *   { tipo: "destruir" }                            destrói a construção do bloco atual
  *
  * Servidor → Cliente
- *   { tipo: "entrou", papel, sala, seed, tamanho, meuId, hostId, jogadores, construcoes }
+ *   { tipo: "entrou", papel, sala, seed, tamanho, duracaoMin, restanteMs, meuId, hostId,
+ *     jogadores, construcoes, alteracoes, pontos }
  *   { tipo: "jogador_entrou", jogador, casa }
  *   { tipo: "jogador_saiu", id }                    (as construções dele somem junto)
  *   { tipo: "jogador_moveu", id, x, y }
  *   { tipo: "construcao_criada", construcao }
  *   { tipo: "construcao_melhorada", id, nivel }
  *   { tipo: "construcao_removida", id, x, y, donoId }
- *   { tipo: "acao_ok" } | { tipo: "acao_negada", motivo }   resposta a construir/melhorar/destruir
+ *   { tipo: "bloco_alterado", x, y, conteudo }      um objeto do mapa sumiu (conteudo: "nada")
+ *   { tipo: "placar_parcial", pontos }              pontos atuais: { idDoJogador: pontos }
+ *   { tipo: "fim_de_jogo", placar, vencedores }     acabou o tempo; a sala é encerrada
+ *   { tipo: "acao_ok", destruido? } | { tipo: "acao_negada", motivo }
+ *                                                   resposta a construir/melhorar/destruir/coletar
  *   { tipo: "sala_fechada", motivo }                o host saiu; a sala acabou
  *   { tipo: "erro", mensagem }                      entrada recusada
  * --------------------------------------------------------------------------
@@ -42,7 +52,12 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 
 import { gerarMundo } from "./public/js/mundo.js";
-import { CONSTRUCOES, BIOMAS_SEM_CONSTRUCAO } from "./public/js/config.js";
+import {
+  CONSTRUCOES, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
+} from "./public/js/config.js";
+import {
+  acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento
+} from "./public/js/regras.js";
 
 /* ============================== CONFIGURAÇÃO ============================== */
 
@@ -53,6 +68,9 @@ const TAMANHO_MIN = 1;
 const TAMANHO_MAX = 100;
 const MAX_JOGADORES_POR_SALA = 8;
 const INTERVALO_PING_MS = 30000; // detecta conexões mortas
+
+// Só para testes: ESCALA_TEMPO=60 faz cada "minuto" de partida durar 1 segundo
+const ESCALA_TEMPO = Number(process.env.ESCALA_TEMPO) || 1;
 
 // Cores que identificam os jogadores no mapa
 const CORES_JOGADORES = [
@@ -112,6 +130,9 @@ function servirArquivo(req, res) {
  * salas: código → {
  *   codigo, seed, tamanho, hostId,
  *   matriz,                 // o mundo (mesmo gerador do cliente)
+ *   duracaoMin, fimEm,      // duração escolhida pelo host e o instante (ms) em que a partida acaba
+ *   temporizador,           // setTimeout que encerra a partida
+ *   alteracoes,             // Map("x,y" → conteudo): blocos que mudaram em relação à seed
  *   jogadores,              // Map(id → { id, nome, x, y, cor, ws })
  *   construcoes,            // Map(donoId → [construção, ...])  ← lista de cada jogador
  *   construcoesPorPosicao,  // Map("x,y" → construção)           ← consulta rápida por bloco
@@ -169,7 +190,7 @@ const chavePosicao = (x, y) => `${x},${y}`;
  * Registra uma construção na lista do dono e no índice por posição.
  * É por aqui que a casa de cada jogador também é criada.
  */
-function criarConstrucao(sala, dono, tipo, x, y) {
+function criarConstrucao(sala, dono, tipo, x, y, nivel = 1) {
   const construcao = {
     id: sala.proximoIdConstrucao++,
     tipo,
@@ -177,7 +198,7 @@ function criarConstrucao(sala, dono, tipo, x, y) {
     donoNome: dono.nome,
     x,
     y,
-    nivel: 1
+    nivel
   };
 
   if (!sala.construcoes.has(dono.id)) sala.construcoes.set(dono.id, []);
@@ -201,6 +222,66 @@ function removerConstrucao(sala, construcao) {
 export function obterConstrucoes(sala, donoId = null) {
   if (donoId !== null) return [...(sala.construcoes.get(donoId) ?? [])];
   return [...sala.construcoes.values()].flat();
+}
+
+/**
+ * Esvazia o "Neste bloco" do mundo (objeto destruído ou coberto por uma construção).
+ * Devolve true se o bloco realmente mudou.
+ */
+function limparConteudo(sala, x, y) {
+  const celula = sala.matriz[y][x];
+  if (celula.conteudo === "nada") return false;
+
+  celula.conteudo = "nada";
+  sala.alteracoes.set(chavePosicao(x, y), "nada");
+  return true;
+}
+
+/** Blocos que mudaram desde a geração, no formato enviado aos clientes. */
+function listarAlteracoes(sala) {
+  return [...sala.alteracoes].map(([posicao, conteudo]) => {
+    const [x, y] = posicao.split(",").map(Number);
+    return { x, y, conteudo };
+  });
+}
+
+/* ================================ PONTUAÇÃO ================================ */
+
+/** Pontos de cada jogador da sala: { idDoJogador: pontos }. Vêm do valor das construções que ele tem. */
+function calcularPontos(sala) {
+  return Object.fromEntries(
+    [...sala.jogadores.keys()].map((id) => [id, somarPontos(obterConstrucoes(sala, id))])
+  );
+}
+
+function transmitirPontos(sala) {
+  transmitir(sala, { tipo: "placar_parcial", pontos: calcularPontos(sala) });
+}
+
+/**
+ * Fim do tempo: monta o placar (do maior para o menor), avisa todos, fecha a sala
+ * e desconecta os jogadores. Se ninguém pontuou, não há vencedor.
+ */
+function encerrarPartida(sala) {
+  if (salas.get(sala.codigo) !== sala) return; // já foi fechada
+
+  const pontos = calcularPontos(sala);
+  const placar = [...sala.jogadores.values()]
+    .map((j) => ({ id: j.id, nome: j.nome, cor: j.cor, pontos: pontos[j.id] ?? 0 }))
+    .sort((a, b) => b.pontos - a.pontos || a.nome.localeCompare(b.nome));
+
+  const maior = placar[0]?.pontos ?? 0;
+  const vencedores = maior > 0 ? placar.filter((p) => p.pontos === maior).map((p) => p.id) : [];
+
+  transmitir(sala, { tipo: "fim_de_jogo", placar, vencedores });
+
+  salas.delete(sala.codigo);
+  for (const jogador of sala.jogadores.values()) {
+    jogador.ws.jogador = null;
+    jogador.ws.sala = null;
+    jogador.ws.close();
+  }
+  sala.jogadores.clear();
 }
 
 /**
@@ -280,6 +361,11 @@ function tratarEntrar(ws, msg) {
     if (!Number.isInteger(tamanho) || tamanho < TAMANHO_MIN || tamanho > TAMANHO_MAX) {
       return recusar(ws, `O tamanho do mapa deve ser um inteiro entre ${TAMANHO_MIN} e ${TAMANHO_MAX}.`);
     }
+    const duracaoMin = Number(msg.duracao);
+    if (!Number.isInteger(duracaoMin) || duracaoMin < DURACAO_MIN_MINUTOS || duracaoMin > DURACAO_MAX_MINUTOS) {
+      return recusar(ws, `A duração da partida deve ser um inteiro entre ${DURACAO_MIN_MINUTOS} e ${DURACAO_MAX_MINUTOS} minutos.`);
+    }
+    const duracaoMs = (duracaoMin * 60000) / ESCALA_TEMPO;
     const seed = resolverSeed(msg.seed);
     sala = {
       codigo,
@@ -287,12 +373,17 @@ function tratarEntrar(ws, msg) {
       tamanho,
       hostId: null,
       matriz: gerarMundo(tamanho, seed),
+      duracaoMin,
+      fimEm: Date.now() + duracaoMs,
+      temporizador: null,
+      alteracoes: new Map(),
       jogadores: new Map(),
       construcoes: new Map(),
       construcoesPorPosicao: new Map(),
       proximoIdConstrucao: 1
     };
     salas.set(codigo, sala);
+    sala.temporizador = setTimeout(() => encerrarPartida(sala), duracaoMs); // o tempo começa agora
     papel = "host";
   } else {
     if (sala.jogadores.size >= MAX_JOGADORES_POR_SALA) {
@@ -323,6 +414,7 @@ function tratarEntrar(ws, msg) {
   ws.sala = sala;
 
   const casa = criarConstrucao(sala, jogador, "casa", bloco.x, bloco.y);
+  const blocoMudou = limparConteudo(sala, bloco.x, bloco.y); // só acontece se não havia bloco vazio livre
 
   enviar(ws, {
     tipo: "entrou",
@@ -330,12 +422,18 @@ function tratarEntrar(ws, msg) {
     sala: sala.codigo,
     seed: sala.seed,
     tamanho: sala.tamanho,
+    duracaoMin: sala.duracaoMin,
+    restanteMs: Math.max(0, sala.fimEm - Date.now()),
     meuId: id,
     hostId: sala.hostId,
     jogadores: [...sala.jogadores.values()].map(jogadorPublico),
-    construcoes: obterConstrucoes(sala)
+    construcoes: obterConstrucoes(sala),
+    alteracoes: listarAlteracoes(sala),
+    pontos: calcularPontos(sala)
   });
+  if (blocoMudou) transmitir(sala, { tipo: "bloco_alterado", x: bloco.x, y: bloco.y, conteudo: "nada" }, id);
   transmitir(sala, { tipo: "jogador_entrou", jogador: jogadorPublico(jogador), casa }, id);
+  transmitirPontos(sala);
 }
 
 /**
@@ -353,6 +451,7 @@ function sairDaSala(ws) {
   sala.jogadores.delete(jogador.id);
 
   if (jogador.id === sala.hostId) {
+    clearTimeout(sala.temporizador);
     salas.delete(sala.codigo);
     for (const outro of sala.jogadores.values()) {
       outro.ws.jogador = null;
@@ -367,6 +466,7 @@ function sairDaSala(ws) {
     }
     sala.construcoes.delete(jogador.id);
     transmitir(sala, { tipo: "jogador_saiu", id: jogador.id });
+    transmitirPontos(sala);
   }
 }
 
@@ -385,6 +485,11 @@ function tratarMover(ws, msg) {
   const novoY = jogador.y + dy;
   if (novoX < 0 || novoY < 0 || novoX >= sala.tamanho || novoY >= sala.tamanho) return;
 
+  // O oceano só é acessível a partir de um porto (ou de dentro do próprio oceano)
+  const origemTemPorto =
+    sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y))?.tipo === "porto";
+  if (motivoBloqueioDeMovimento(sala.matriz[jogador.y][jogador.x], sala.matriz[novoY][novoX], origemTemPorto)) return;
+
   jogador.x = novoX;
   jogador.y = novoY;
   transmitir(sala, { tipo: "jogador_moveu", id: jogador.id, x: novoX, y: novoY });
@@ -394,7 +499,11 @@ function tratarMover(ws, msg) {
 // Os materiais (inventários) são controlados pelo cliente; o servidor valida as
 // regras do MUNDO: onde dá para construir, de quem é a construção, níveis etc.
 
-/** Constrói no bloco onde o jogador está. Só em blocos "nada", sem construção e fora da água. */
+/**
+ * Coloca uma construção no bloco onde o jogador está. As regras do terreno (bloco "nada",
+ * bioma, porto ao lado do oceano...) vêm de regras.js. A pedreira sobre pedra nasce no
+ * nível 2 e a pedra some; toda construção deixa o bloco como "nada" por baixo.
+ */
 function tratarConstruir(ws, msg) {
   const { jogador, sala } = ws;
   if (!jogador || !sala) return;
@@ -404,19 +513,19 @@ function tratarConstruir(ws, msg) {
     return negar(ws, "Construção inválida.");
   }
 
-  const celula = sala.matriz[jogador.y][jogador.x];
-  if (sala.construcoesPorPosicao.has(chavePosicao(jogador.x, jogador.y))) {
-    return negar(ws, "Já existe uma construção neste bloco.");
-  }
-  if (celula.conteudo !== "nada") {
-    return negar(ws, "Só é possível construir em blocos com 'nada'.");
-  }
-  if (BIOMAS_SEM_CONSTRUCAO.includes(celula.bioma)) {
-    return negar(ws, "Não é possível construir na água.");
-  }
+  const { x, y } = jogador;
+  const existe = sala.construcoesPorPosicao.has(chavePosicao(x, y));
+  const motivo = motivoNaoPodeColocar(tipo, sala.matriz, x, y, existe);
+  if (motivo) return negar(ws, motivo);
 
-  const construcao = criarConstrucao(sala, jogador, tipo, jogador.x, jogador.y);
+  const nivel = nivelInicial(tipo, sala.matriz[y][x]); // antes de limpar o conteúdo
+  const construcao = criarConstrucao(sala, jogador, tipo, x, y, nivel);
+
+  if (limparConteudo(sala, x, y)) {
+    transmitir(sala, { tipo: "bloco_alterado", x, y, conteudo: "nada" });
+  }
   transmitir(sala, { tipo: "construcao_criada", construcao });
+  transmitirPontos(sala);
   enviar(ws, { tipo: "acao_ok" });
 }
 
@@ -447,6 +556,7 @@ function tratarMelhorar(ws) {
 
   construcao.nivel++;
   transmitir(ws.sala, { tipo: "construcao_melhorada", id: construcao.id, nivel: construcao.nivel });
+  transmitirPontos(ws.sala);
   enviar(ws, { tipo: "acao_ok" });
 }
 
@@ -468,7 +578,35 @@ function tratarDestruir(ws) {
     y: construcao.y,
     donoId: construcao.donoId
   });
+  transmitirPontos(ws.sala); // a construção destruída deixa de valer pontos
   enviar(ws, { tipo: "acao_ok" });
+}
+
+/* ================================== COLETAR ================================== */
+
+/**
+ * Ação de coleta que depende do que há no bloco (árvore, pedra, animais). O servidor
+ * confere se a ação cabe neste bloco e sorteia se o objeto some depois (chanceDestruir).
+ * Se sumir, o bloco vira "nada" para todos. O ganho de itens é do cliente.
+ */
+function tratarColetar(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const acao = ACOES_COLETA.find((a) => a.id === msg.acao);
+  if (!acao || acao.qualquerConteudo) return negar(ws, "Ação inválida.");
+
+  const { x, y } = jogador;
+  const celula = sala.matriz[y][x];
+  if (!acaoCombinaComBloco(acao, celula, sala.construcoesPorPosicao.has(chavePosicao(x, y)))) {
+    return negar(ws, "Essa ação não é mais possível neste bloco.");
+  }
+
+  const destruido = Math.random() < (acao.chanceDestruir ?? 0);
+  if (destruido && limparConteudo(sala, x, y)) {
+    transmitir(sala, { tipo: "bloco_alterado", x, y, conteudo: "nada" });
+  }
+  enviar(ws, { tipo: "acao_ok", destruido });
 }
 
 /* ================================ WEBSOCKET ================================ */
@@ -493,6 +631,7 @@ wss.on("connection", (ws) => {
       case "entrar": tratarEntrar(ws, msg); break;
       case "mover": tratarMover(ws, msg); break;
       case "construir": tratarConstruir(ws, msg); break;
+      case "coletar": tratarColetar(ws, msg); break;
       case "melhorar": tratarMelhorar(ws); break;
       case "destruir": tratarDestruir(ws); break;
     }

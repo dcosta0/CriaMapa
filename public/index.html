@@ -11,6 +11,12 @@
 
   <!-- ====================== TOPO: SALA / SERVIDOR ====================== -->
   <header class="barra-sala">
+    <!-- Placar da última partida (aparece só depois que o tempo acaba) -->
+    <section class="placar" id="placarFinal" aria-label="Placar da última partida" hidden>
+      <h2 id="placarTitulo">🏁 Fim de jogo</h2>
+      <ol id="placarLista"></ol>
+    </section>
+
     <!-- Antes de entrar: formulário. Depois de entrar, ele some e aparece o painel abaixo. -->
     <form class="form-sala" id="formSala" autocomplete="off">
       <div class="campo">
@@ -33,6 +39,11 @@
         <input type="number" id="inputTamanho" min="1" max="100" value="12" required />
       </div>
 
+      <div class="campo curto">
+        <label for="inputDuracao">Duração (1–60 min)</label>
+        <input type="number" id="inputDuracao" min="1" max="60" step="1" value="15" required />
+      </div>
+
       <button type="submit" class="btn" id="btnEntrar">Entrar / criar sala</button>
     </form>
 
@@ -44,7 +55,7 @@
 
     <p class="msg-lobby" id="msgLobby" role="status"></p>
     <p class="dica-lobby" id="dicaLobby">
-      Se o código da sala ainda não existir, você vira o <strong>host</strong> e define a seed e o tamanho do mapa.
+      Se o código da sala ainda não existir, você vira o <strong>host</strong> e define a seed, o tamanho do mapa e a duração da partida.
       Se já existir, você entra como <strong>guest</strong> e usa o mundo do host.
     </p>
   </header>
@@ -54,6 +65,8 @@
     <!-- ========================= JOGO PRINCIPAL ========================= -->
     <section class="jogo" aria-label="Jogo">
       <div class="status">
+        <span id="infoTempo">⏱️ Tempo: -</span>
+        <span id="infoPontos">⭐ Pontos: -</span>
         <span id="infoPosicao">Posição: -</span>
         <span id="infoMatriz">Matriz: -</span>
         <span id="infoSeed">Seed: -</span>

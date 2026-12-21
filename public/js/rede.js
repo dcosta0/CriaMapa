@@ -19,7 +19,7 @@ export class Rede {
   }
 
   /** Abre a conexão e, assim que ela abrir, pede para entrar (ou criar) a sala. */
-  entrar({ sala, nome, seed, tamanho }) {
+  entrar({ sala, nome, seed, tamanho, duracao }) {
     this.sair(); // garante que não há conexão antiga aberta
 
     const protocolo = location.protocol === "https:" ? "wss" : "ws";
@@ -29,7 +29,7 @@ export class Rede {
 
     ws.addEventListener("open", () => {
       abriu = true;
-      this.enviar({ tipo: "entrar", sala, nome, seed, tamanho });
+      this.enviar({ tipo: "entrar", sala, nome, seed, tamanho, duracao });
     });
 
     ws.addEventListener("message", (evento) => {

@@ -15,7 +15,9 @@
  *   5. Teclado
  */
 
-import { TAMANHO_MIN, TAMANHO_MAX, CONSTRUCOES } from "./config.js";
+import {
+  TAMANHO_MIN, TAMANHO_MAX, CONSTRUCOES, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
+} from "./config.js";
 import { Rede } from "./rede.js";
 import * as jogo from "./jogo.js";
 import * as inventario from "./inventario.js";
@@ -23,6 +25,7 @@ import * as armazenamento from "./armazenamento.js";
 import * as construcoes from "./construcoes.js";
 import * as acoes from "./acoes.js";
 import * as habilidades from "./habilidades.js";
+import * as pedreira from "./pedreira.js";
 import * as ui from "./ui.js";
 
 /* ============================== 1. INICIALIZAÇÃO ============================== */
@@ -71,13 +74,21 @@ function tentarEntrar(dados) {
     return ui.mostrarMensagem(`O tamanho do mapa deve ser um inteiro entre ${TAMANHO_MIN} e ${TAMANHO_MAX}.`, "erro");
   }
 
+  const duracao = Number(dados.duracao);
+  if (!Number.isInteger(duracao) || duracao < DURACAO_MIN_MINUTOS || duracao > DURACAO_MAX_MINUTOS) {
+    return ui.mostrarMensagem(
+      `A duração deve ser um inteiro entre ${DURACAO_MIN_MINUTOS} e ${DURACAO_MAX_MINUTOS} minutos.`, "erro"
+    );
+  }
+
   ui.mostrarMensagem("Conectando…", "info");
   ui.definirConectando(true);
   rede.entrar({
     sala: dados.sala,
     nome: dados.nome,
     seed: Number(dados.seed) || 0,
-    tamanho
+    tamanho,
+    duracao
   });
 }
 
@@ -89,6 +100,7 @@ function sairDaPartida() {
 
 /** Limpa o jogo e mostra de novo o formulário de entrada. */
 function voltarAoLobby(mensagem, tipo) {
+  pedreira.pararPedreiras();
   jogo.encerrarJogo();
   construcoes.reiniciarPendencias();
   inventario.limparInventarios();
@@ -153,12 +165,28 @@ function tratarMensagem(msg) {
       atualizarPaineisDoBloco();
       break;
 
+    case "placar_parcial":
+      jogo.atualizarPontos(msg.pontos);
+      atualizarListaDeJogadores();
+      break;
+
+    case "bloco_alterado":
+      jogo.alterarConteudo(msg.x, msg.y, msg.conteudo);
+      atualizarPaineisDoBloco();
+      break;
+
+    case "fim_de_jogo":
+      rede.sair();
+      voltarAoLobby("⏱️ O tempo acabou!", "info");
+      ui.mostrarPlacarFinal(msg.placar, msg.vencedores);
+      break;
+
     case "acao_ok":
-      construcoes.tratarResultado(true);
+      construcoes.tratarResultado(true, null, msg);
       break;
 
     case "acao_negada":
-      construcoes.tratarResultado(false, msg.motivo);
+      construcoes.tratarResultado(false, msg.motivo, msg);
       break;
 
     case "sala_fechada":
@@ -186,12 +214,16 @@ function aoEntrarNaSala(msg) {
   if (casa) inventario.criarArmazenamento(casa.id, CONSTRUCOES.casa.niveis[0].slots);
 
   ui.mostrarSalaAtiva(msg);
+  pedreira.iniciarPedreiras();
   atualizarListaDeJogadores();
   aoMeuBlocoMudar(false);
 }
 
 function atualizarListaDeJogadores() {
-  ui.atualizarListaJogadores(jogo.obterJogadores(), jogo.obterMeuId(), jogo.obterHostId());
+  ui.atualizarListaJogadores(
+    jogo.obterJogadores(), jogo.obterMeuId(), jogo.obterHostId(),
+    new Map(jogo.obterJogadores().map((j) => [j.id, jogo.obterPontos(j.id)]))
+  );
 }
 
 /* ============================== 4. MEU BLOCO MUDOU ============================== */
@@ -234,7 +266,10 @@ function tratarTecla(evento) {
 
   evento.preventDefault();
   const [dx, dy] = movimento;
-  if (jogo.podeMover(dx, dy)) {
+  const motivo = jogo.motivoBloqueioMovimento(dx, dy);
+  if (motivo === null) {
     rede.enviar({ tipo: "mover", dx, dy });
+  } else if (motivo !== "limite") {
+    ui.mostrarToast(motivo);
   }
 }

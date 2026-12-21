@@ -58,12 +58,18 @@ export const ARVORE = [
 
   { id: "minerador", titulo: "Minerador", pais: ["lenhador"],
     descricao: "Colete 10 pedras.",
-    meta: { tipo: "coletar", item: "pedra", alvo: 10 } },
+    meta: { tipo: "coletar", item: "pedra", alvo: 10 },
+    desbloqueia: ["pedreira"] },
 
   { id: "pescador", titulo: "Pescador", pais: ["primeira_acao"],
     descricao: "Pesque 5 peixes.",
     meta: { tipo: "coletar", item: "peixe", alvo: 5 },
     desbloqueia: ["lanca"] },
+
+  { id: "navegacao", titulo: "Navegação", pais: ["pescador"],
+    descricao: "Pesque 15 peixes para aprender a navegar.",
+    meta: { tipo: "coletar", item: "peixe", alvo: 15 },
+    desbloqueia: ["porto"] },
 
   { id: "construtor", titulo: "Construtor", pais: ["lenhador"],
     descricao: "Construa uma estrutura em um bloco vazio.",
@@ -72,6 +78,11 @@ export const ARVORE = [
   { id: "aprimorador", titulo: "Aprimorador", pais: ["construtor"],
     descricao: "Melhore uma construção (ou a sua casa) de nível.",
     meta: { tipo: "melhorar", alvo: 1 } },
+
+  { id: "arquiteto", titulo: "Arquiteto", pais: ["aprimorador"],
+    descricao: "Melhore construções 3 vezes.",
+    meta: { tipo: "melhorar", alvo: 3 },
+    desbloqueia: ["monumento", "templo"] },
 
   { id: "explorador", titulo: "Explorador", pais: ["passos10"],
     descricao: "Visite 4 biomas diferentes.",
