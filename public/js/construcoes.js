@@ -31,6 +31,7 @@ import {
 import {
   inventarioJogador, obterArmazenamento, criarArmazenamento, removerArmazenamento
 } from "./inventario.js";
+import { criarRefinaria, obterRefinaria, removerRefinaria, refinariaVazia } from "./refinaria.js";
 import { registrarConstrucao, registrarMelhoria, receitaLiberada } from "./habilidades.js";
 import { mostrarToast } from "./ui.js";
 
@@ -214,7 +215,8 @@ export function colocar(tipo) {
 
     const nova = obterConstrucaoNaPosicao(x, y);
     const slots = nova && def.niveis[nova.nivel - 1].slots;
-    if (nova && slots) criarArmazenamento(nova.id, slots);
+    if (nova && slots && !def.compartilhado) criarArmazenamento(nova.id, slots); // armazém: conteúdo no servidor
+    if (nova && def.refinaria) criarRefinaria(nova.id);
 
     registrarConstrucao();
     mostrarToast(
@@ -267,8 +269,11 @@ export function motivoBloqueioDestruir(bloco) {
   const def = CONSTRUCOES[construcao.tipo];
   if (!def.destruivel) return "Esta construção não pode ser destruída.";
 
+  if (construcao.slots?.length) return "Esvazie o armazém antes de destruir.";
   const armazenamento = obterArmazenamento(construcao.id);
   if (armazenamento && !armazenamento.estaVazio()) return "Esvazie o armazenamento antes de destruir.";
+  const refinaria = obterRefinaria(construcao.id);
+  if (refinaria && !refinariaVazia(refinaria)) return "Esvazie a refinaria antes de destruir.";
   if (def.item && !inventarioJogador.cabe(def.item, 1)) return "Inventário sem espaço para guardar a construção.";
   return null;
 }
@@ -286,6 +291,7 @@ export function destruir() {
 
   solicitarAoServidor({ tipo: "destruir" }, () => {
     removerArmazenamento(construcao.id);
+    removerRefinaria(construcao.id);
     if (def.item) inventarioJogador.adicionar(def.item, 1);
     mostrarToast(`💥 ${def.nome} destruído e guardado no inventário.`);
   });

@@ -25,7 +25,8 @@ import * as armazenamento from "./armazenamento.js";
 import * as construcoes from "./construcoes.js";
 import * as acoes from "./acoes.js";
 import * as habilidades from "./habilidades.js";
-import * as pedreira from "./pedreira.js";
+import * as producao from "./producao.js";
+import * as refinaria from "./refinaria.js";
 import * as ui from "./ui.js";
 
 /* ============================== 1. INICIALIZAÇÃO ============================== */
@@ -39,7 +40,10 @@ function atualizarPaineisDoBloco() {
 }
 
 // Cada coleta alimenta a árvore de habilidades
-acoes.inicializarAcoes(({ item, qtd }) => habilidades.registrarAcao(item, qtd));
+acoes.inicializarAcoes(({ acao, item, qtd, destruido }) => {
+  if (qtd > 0) habilidades.registrarAcao(item, qtd);
+  if (destruido && acao.id === "cortar_arvore") habilidades.registrarDerrubada();
+});
 
 // Construir/melhorar/destruir conversam com o servidor
 construcoes.inicializarConstrucoes({
@@ -48,7 +52,10 @@ construcoes.inicializarConstrucoes({
 });
 
 // Qualquer mudança de inventário ou missão concluída pode liberar/bloquear ações
-inventario.ouvirMudancas(atualizarPaineisDoBloco);
+inventario.ouvirMudancas(() => {
+  sincronizarSapato();
+  atualizarPaineisDoBloco();
+});
 habilidades.ouvirConclusaoDeMissoes(atualizarPaineisDoBloco);
 
 ui.ouvirFormulario(tentarEntrar);
@@ -62,6 +69,16 @@ jogo.renderizarGrade();
 atualizarPaineisDoBloco();
 
 /* =========================== 2. ENTRAR / SAIR DA PARTIDA =========================== */
+
+/** Avisa o servidor quando o jogador passa a ter (ou deixa de ter) sapato: muda a velocidade dele. */
+let sapatoEnviado = false;
+function sincronizarSapato() {
+  if (!jogo.estaAtivo()) return;
+  const tem = inventario.inventarioJogador.contar("sapato") > 0;
+  if (tem === sapatoEnviado) return;
+  sapatoEnviado = tem;
+  rede.enviar({ tipo: "sapato", tem });
+}
 
 /** Valida o formulário e pede ao servidor para entrar (ou criar) a sala. */
 function tentarEntrar(dados) {
@@ -100,10 +117,12 @@ function sairDaPartida() {
 
 /** Limpa o jogo e mostra de novo o formulário de entrada. */
 function voltarAoLobby(mensagem, tipo) {
-  pedreira.pararPedreiras();
+  acoes.reiniciarPesca();
+  producao.pararProducao();
   jogo.encerrarJogo();
   construcoes.reiniciarPendencias();
   inventario.limparInventarios();
+  refinaria.limparRefinarias();
   habilidades.reiniciarHabilidades();
   atualizarPaineisDoBloco();
   ui.mostrarLobby(mensagem, tipo);
@@ -170,6 +189,16 @@ function tratarMensagem(msg) {
       atualizarListaDeJogadores();
       break;
 
+    case "natural_atualizado":
+      jogo.atualizarNatural(msg.id, { ...(msg.slots && { slots: msg.slots }), ...(msg.trocas && { trocas: msg.trocas }) });
+      atualizarPaineisDoBloco();
+      break;
+
+    case "armazem_atualizado":
+      jogo.atualizarNatural(msg.id, { slots: msg.slots });
+      atualizarPaineisDoBloco();
+      break;
+
     case "bloco_alterado":
       jogo.alterarConteudo(msg.x, msg.y, msg.conteudo);
       atualizarPaineisDoBloco();
@@ -204,9 +233,12 @@ function tratarMensagem(msg) {
 
 /** Entrou na sala (como host ou guest): começa uma partida nova do zero. */
 function aoEntrarNaSala(msg) {
+  sapatoEnviado = false; // a conexão nova começa sem sapato
+  acoes.reiniciarPesca();
   jogo.iniciarJogo(msg);
   construcoes.reiniciarPendencias();
   inventario.limparInventarios();
+  refinaria.limparRefinarias();
   habilidades.reiniciarHabilidades();
 
   // A casa já existe no bloco onde nasci: cria o armazenamento dela
@@ -214,7 +246,11 @@ function aoEntrarNaSala(msg) {
   if (casa) inventario.criarArmazenamento(casa.id, CONSTRUCOES.casa.niveis[0].slots);
 
   ui.mostrarSalaAtiva(msg);
-  pedreira.iniciarPedreiras();
+  producao.iniciarProducao();
+  producao.ouvirAterro((id, pontos, unidades) => {
+    rede.enviar({ tipo: "aterro", id, pontos });
+    ui.mostrarToast(`🗑️ Aterro destruiu ${unidades} itens` + (pontos ? `: +${pontos} pontos` : " (sem pontos)"));
+  });
   atualizarListaDeJogadores();
   aoMeuBlocoMudar(false);
 }

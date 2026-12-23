@@ -25,8 +25,15 @@ Abra `http://localhost:3000`. Amigos na mesma rede Wi-Fi acessam pelo endereço
 - **Casa:** nasce no bloco do jogador (indestrutível), com armazenamento e fabricação. Melhorar a casa libera receitas
   novas (`nivelCasa` em `RECEITAS_ITENS`).
 - **Construções:** são fabricadas na casa (viram item no inventário) e depois **colocadas** no bloco. Em `nada`
-  (pedreira também em `pedra`, começando no nível 2). Tipos: baú, pedreira (gera pedra a cada 10s, 2 espaços),
-  porto, monumento e templo (só pontos).
+  (pedreira também em `pedra`, começando no nível 2). Tipos: armazém, pedreira (gera pedra), plantação (gera frutas;
+  em planície começa no nível 2), porto, monumento e templo (só pontos).
+- **Refinaria:** 3 espaços (combustível madeira/carvão, item a cozinhar, resultado) e barra de potência
+  (madeira +1, carvão +4; cozinhar gasta 2, instantâneo). Receitas em `REFINARIA` (config.js).
+- **Pesca:** perto do oceano (raio de 1 bloco) dá para pescar com a vara: 20% de chance, 1–3 peixes, 3s de espera.
+- **Velocidade:** 0,8s por passo (0,6s com sapato, 1s no oceano). Aplicada pelo servidor, sem aviso ao jogador.
+- **Blocos especiais (sem dono):** raros, gerados com o mundo. Monumento e templo guardam 4 espaços de itens que
+  qualquer jogador pode pegar; o mercador tem 3 trocas justas (tabela `VALOR_TROCA`), cada uma com 5 usos no total.
+  Ninguém pode construir, melhorar ou destruir esses blocos.
 - **Oceano:** só se entra no oceano a partir de um **porto** (construído ao lado do oceano, exige a habilidade Navegação).
 - **Árvore de habilidades:** libera novas receitas (campo `desbloqueia`).
 
@@ -44,9 +51,10 @@ public/
     rede.js          cliente WebSocket
     jogo.js          estado da partida, construções e grade 5x5
     inventario.js    classe Inventario (jogador e armazenamentos)
-    armazenamento.js painel de armazenamento da casa/baú
+    armazenamento.js painel de armazenamento da casa/armazém
     regras.js        regras puras compartilhadas cliente/servidor (colocação, oceano, pontos)
-    pedreira.js      produção automática das pedreiras
+    refinaria.js     estado e regras da refinaria
+    producao.js      produção automática (pedreira e plantação)
     construcoes.js   fabricar, colocar, melhorar e destruir (cliente)
     acoes.js         painel de ações do bloco atual
     habilidades.js   árvore de missões (grafo, lista ARVORE)

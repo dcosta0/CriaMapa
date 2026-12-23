@@ -36,6 +36,7 @@ const elTooltip = document.getElementById("tooltip");
  *   { tipo: "visitar", bioma: "NEVE", alvo: 1 } visitar um bioma específico
  *   { tipo: "construir", alvo }                total de construções feitas
  *   { tipo: "melhorar",  alvo }                total de melhorias feitas
+ *   { tipo: "derrubar",  alvo }                árvores derrubadas (esgotadas) com o machado
  *
  * `desbloqueia` (opcional): ids de receitas liberadas ao concluir a missão — uma
  * chave de RECEITAS_ITENS (ferramentas) ou de CONSTRUCOES (ex.: "bau"), ver config.js.
@@ -56,15 +57,20 @@ export const ARVORE = [
     meta: { tipo: "coletar", item: "madeira", alvo: 10 },
     desbloqueia: ["bau"] },
 
+  { id: "agricultor", titulo: "Agricultor", pais: ["lenhador"],
+    descricao: "Derrube uma árvore usando um machado.",
+    meta: { tipo: "derrubar", alvo: 1 },
+    desbloqueia: ["plantacao"] },
+
   { id: "minerador", titulo: "Minerador", pais: ["lenhador"],
     descricao: "Colete 10 pedras.",
     meta: { tipo: "coletar", item: "pedra", alvo: 10 },
-    desbloqueia: ["pedreira"] },
+    desbloqueia: ["pedreira", "refinaria", "aterro"] },
 
   { id: "pescador", titulo: "Pescador", pais: ["primeira_acao"],
     descricao: "Pesque 5 peixes.",
     meta: { tipo: "coletar", item: "peixe", alvo: 5 },
-    desbloqueia: ["lanca"] },
+    desbloqueia: ["lanca", "sapato"] },
 
   { id: "navegacao", titulo: "Navegação", pais: ["pescador"],
     descricao: "Pesque 15 peixes para aprender a navegar.",
@@ -103,7 +109,7 @@ export const ARVORE = [
 
 /** Contadores que alimentam as metas. */
 function novasEstatisticas() {
-  return { passos: 0, acoes: 0, coletado: {}, biomas: new Set(), construcoes: 0, melhorias: 0 };
+  return { passos: 0, acoes: 0, coletado: {}, biomas: new Set(), construcoes: 0, melhorias: 0, derrubadas: 0 };
 }
 
 let stats = novasEstatisticas();
@@ -219,6 +225,12 @@ export function registrarConstrucao() {
   avaliarMissoes();
 }
 
+/** O jogador derrubou uma árvore com o machado (ela sumiu do bloco). */
+export function registrarDerrubada() {
+  stats.derrubadas++;
+  avaliarMissoes();
+}
+
 /** O jogador subiu o nível de uma construção. */
 export function registrarMelhoria() {
   stats.melhorias++;
@@ -244,6 +256,7 @@ function valorDaMeta(meta) {
     case "visitar": return stats.biomas.has(meta.bioma) ? 1 : 0;
     case "construir": return stats.construcoes;
     case "melhorar": return stats.melhorias;
+    case "derrubar": return stats.derrubadas;
     default:        return 0;
   }
 }

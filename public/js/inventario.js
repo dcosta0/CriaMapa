@@ -3,7 +3,7 @@
  *
  * `Inventario` é uma lista de slots [{ item: "madeira", qtd: 7 }, ...]. Cada slot guarda
  * de 1 a MAX_POR_SLOT itens iguais. Existe um inventário do jogador (`inventarioJogador`)
- * e um armazenamento para cada construção dele que guarde coisas (casa, baú),
+ * e um armazenamento para cada construção dele que guarde coisas (casa, armazém),
  * indexado pelo id da construção.
  *
  * Qualquer alteração em qualquer inventário redesenha o inventário do jogador e avisa

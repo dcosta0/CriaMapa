@@ -18,7 +18,7 @@ import {
   TAMANHO_VISIVEL, CENTRO_VISIVEL, COR_LIMITE, BIOMAS, CONTEUDOS, CONSTRUCOES
 } from "./config.js";
 import { gerarMundo } from "./mundo.js";
-import { motivoBloqueioDeMovimento, motivoNaoPodeColocar } from "./regras.js";
+import { motivoBloqueioDeMovimento, motivoNaoPodeColocar, temOceanoPerto } from "./regras.js";
 
 const elGrid = document.getElementById("grid5x5");
 const elGridVazio = document.getElementById("gridVazio");
@@ -199,6 +199,12 @@ export function removerConstrucao(id) {
   renderizarGrade();
 }
 
+/** Atualiza um bloco especial sem dono (slots ou trocas mudaram porque alguém usou). */
+export function atualizarNatural(id, dados) {
+  const construcao = obterConstrucaoPorId(id);
+  if (construcao) Object.assign(construcao, dados);
+}
+
 export function melhorarConstrucao(id, nivel) {
   const construcao = obterConstrucaoPorId(id);
   if (!construcao) return;
@@ -263,6 +269,7 @@ export function descreverNesteBloco(bloco) {
   if (!construcao) return CONTEUDOS[bloco.conteudo].nome;
 
   const def = CONSTRUCOES[construcao.tipo];
+  if (construcao.natural) return def.somenteNatural ? def.nome : `${def.nome} antigo`;
   if (construcao.donoId === estado.meuId) return construcao.tipo === "casa" ? "Sua casa" : def.nome;
   return `${def.nome} de ${construcao.donoNome}`;
 }
@@ -281,6 +288,12 @@ export function motivoBloqueioMovimento(dx, dy) {
 
   const origemTemPorto = obterConstrucaoNaPosicao(eu.x, eu.y)?.tipo === "porto";
   return motivoBloqueioDeMovimento(estado.matriz[eu.y][eu.x], estado.matriz[y][x], origemTemPorto);
+}
+
+/** Há oceano a até `raio` blocos do meu jogador? (para pescar no oceano) */
+export function temOceanoPertoDeMim(raio) {
+  const eu = obterMeuJogador();
+  return !!eu && estado.ativo && temOceanoPerto(estado.matriz, eu.x, eu.y, raio);
 }
 
 /** Por que NÃO dá para colocar `tipo` no bloco atual por causa do terreno (ou null se dá). */
@@ -329,7 +342,9 @@ function criarIconeDoBloco(celula) {
     icone.classList.add("construcao");
     icone.style.setProperty("--cor-dono", dono ? dono.cor : "#ffffff");
     icone.textContent = def.icone;
-    icone.title = `${def.nome} de ${construcao.donoNome} (nível ${construcao.nivel})`;
+    icone.title = construcao.natural
+      ? (def.somenteNatural ? def.nome : `${def.nome} antigo`)
+      : `${def.nome} de ${construcao.donoNome} (nível ${construcao.nivel})`;
     return icone;
   }
 

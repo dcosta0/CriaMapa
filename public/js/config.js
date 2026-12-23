@@ -82,7 +82,7 @@ export const CHANCE_CONTEUDO = {
   NEVE:     { pedra: 0.15, arvore: 0.05, animais: 0.06 }
 };
 
-export const SLOTS_INVENTARIO = 16; // espaços do inventário do jogador
+export const SLOTS_INVENTARIO = 8;  // espaços do inventário do jogador
 export const MAX_POR_SLOT = 20;     // itens iguais empilhados por espaço (1 a 20)
 
 /** Catálogo de itens do jogo (materiais, ferramentas, raridades e construções guardadas). */
@@ -95,6 +95,17 @@ export const ITENS = {
   gelo:       { nome: "Gelo",          icone: "🧊" },
   fruta:      { nome: "Fruta",         icone: "🍎" },
   cacto:      { nome: "Cacto",         icone: "🌵" },
+  pele:       { nome: "Pele de animal", icone: "🟫" },
+  cobre:      { nome: "Cobre",         icone: "🟠" },
+  carvao:     { nome: "Carvão",        icone: "⚫" },
+  ferro:      { nome: "Ferro",         icone: "⛓️" },
+  // Resultados da refinaria
+  ferro_cozido: { nome: "Ferro cozido", icone: "🔩" },
+  cobre_cozido: { nome: "Cobre cozido", icone: "🔶" },
+  refeicao:   { nome: "Refeição",      icone: "🍲" },
+  tinta:      { nome: "Tinta",         icone: "🎨" },
+  vidro:      { nome: "Vidro",         icone: "🪟" },
+  poeira:     { nome: "Poeira",        icone: "🌫️" },
   // Raridades (quebrar pedra com picareta e pedreiras)
   pedra_rara: { nome: "Pedra rara",    icone: "🔷" },
   joia_rara:  { nome: "Joia rara",     icone: "💎" },
@@ -103,16 +114,27 @@ export const ITENS = {
   picareta:   { nome: "Picareta",      icone: "⛏️" },
   vara_pesca: { nome: "Vara de pesca", icone: "🎣" },
   lanca:      { nome: "Lança",         icone: "🗡️" },
+  sapato:     { nome: "Sapato",        icone: "👟" },
   // Construções fabricadas na casa (ou destruídas): ficam no inventário até serem colocadas no mapa
-  bau:        { nome: "Baú",           icone: "📦" },
+  bau:        { nome: "Armazém",           icone: "📦" },
   pedreira:   { nome: "Pedreira",      icone: "⛰️" },
   porto:      { nome: "Porto",         icone: "⚓" },
   monumento:  { nome: "Monumento",     icone: "🗿" },
-  templo:     { nome: "Templo",        icone: "🏛️" }
+  templo:     { nome: "Templo",        icone: "🏛️" },
+  plantacao:  { nome: "Plantação",     icone: "🌾" },
+  refinaria:  { nome: "Refinaria",     icone: "🏭" },
+  aterro:     { nome: "Aterro sanitário", icone: "🗑️" }
 };
 
 /** Chance de uma pedra rara/joia rara ao quebrar pedra com a picareta. */
 export const CHANCE_RARO_PICARETA = 0.05;
+
+/** Chance de vir cobre junto ao quebrar pedra (não é mostrada ao jogador). */
+export const CHANCE_COBRE = 0.25;
+
+/** Chances (não mostradas ao jogador) de vir carvão e ferro junto ao quebrar pedra. */
+export const CHANCE_CARVAO = 0.25;
+export const CHANCE_FERRO = 0.15;
 
 /** Quando sai um item raro, chance de ser joia (o resto é pedra rara). */
 export const CHANCE_JOIA_ENTRE_RAROS = 0.5;
@@ -136,7 +158,10 @@ export const MATERIAIS_DA_CASA_A_DISTANCIA = true;
  *   requer           (opcional) item que precisa estar no inventário do jogador
  *   gera             { item, min, max } — item e faixa de quantidade sorteada
  *   chanceDestruir   chance (0 a 1) do objeto do bloco sumir depois da ação
+ *   chanceDestruirPorBioma  (opcional) troca a chance em certos biomas, ex.: { RIO: 0.15 }
  *   raro             (opcional) chance de, além do ganho normal, vir uma pedra/joia rara
+ *   extras           (opcional) itens que SEMPRE vêm junto: [{ item, min, max }] (ex.: pele ao caçar)
+ *   bonus            (opcional) itens que vêm às vezes e não são anunciados: [{ item, chance, min, max }]
  */
 export const ACOES_COLETA = [
   { id: "colher_frutas", nome: "Colher frutas", icone: "🍎",
@@ -153,7 +178,7 @@ export const ACOES_COLETA = [
     descricao: "Derruba a árvore para pegar madeira.",
     conteudos: ["arvore"], biomas: ["PLANICIE", "FLORESTA", "MONTANHA", "NEVE"],
     requer: "machado",
-    gera: { item: "madeira", min: 2, max: 4 }, chanceDestruir: 0.50 },
+    gera: { item: "madeira", min: 4, max: 8 }, chanceDestruir: 0.50 },
 
   { id: "colher_cacto", nome: "Colher cacto", icone: "🌵",
     descricao: "Corta um cacto com cuidado.",
@@ -161,22 +186,30 @@ export const ACOES_COLETA = [
     gera: { item: "cacto", min: 1, max: 2 }, chanceDestruir: 0.20 },
 
   { id: "minerar_pedra", nome: "Quebrar pedra", icone: "⛏️",
-    descricao: "Quebra a pedra deste bloco (pode revelar uma raridade).",
+    descricao: "Quebra a pedra deste bloco.",
     conteudos: ["pedra"],
     requer: "picareta",
-    gera: { item: "pedra", min: 1, max: 3 }, chanceDestruir: 0.30, raro: CHANCE_RARO_PICARETA },
+    gera: { item: "pedra", min: 1, max: 3 }, chanceDestruir: 0.30, raro: CHANCE_RARO_PICARETA,
+    // Segredo: ganhos extras que a interface NÃO anuncia (o jogador só descobre ao receber)
+    bonus: [
+      { item: "cobre",  chance: CHANCE_COBRE,  min: 1, max: 2 },
+      { item: "carvao", chance: CHANCE_CARVAO, min: 1, max: 2 },
+      { item: "ferro",  chance: CHANCE_FERRO,  min: 1, max: 1 }
+    ] },
 
   { id: "pescar", nome: "Pescar", icone: "🎣",
     descricao: "Pesca os animais da água.",
     conteudos: ["animais"], biomas: ["RIO", "OCEANO", "PRAIA"],
     requer: "vara_pesca",
-    gera: { item: "peixe", min: 1, max: 2 }, chanceDestruir: 0.10 },
+    gera: { item: "peixe", min: 1, max: 2 }, chanceDestruir: 0.10,
+    chanceDestruirPorBioma: { RIO: 0.15 } },
 
   { id: "cacar", nome: "Caçar", icone: "🏹",
     descricao: "Caça os animais deste bloco.",
     conteudos: ["animais"], biomas: ["DESERTO", "PLANICIE", "FLORESTA", "MONTANHA", "NEVE"],
     requer: "lanca",
-    gera: { item: "carne", min: 1, max: 2 }, chanceDestruir: 0.35 },
+    gera: { item: "carne", min: 1, max: 2 }, chanceDestruir: 0.35,
+    extras: [{ item: "pele", min: 1, max: 2 }] },
 
   // Exceções: funcionam mesmo em blocos "nada" e não destroem nada
   { id: "quebrar_gelo", nome: "Quebrar gelo", icone: "🧊",
@@ -190,6 +223,20 @@ export const ACOES_COLETA = [
     gera: { item: "areia", min: 2, max: 4 } }
 ];
 
+/**
+ * Pescar perto do oceano (não passa pelo servidor): vale quando há um bloco de OCEANO a
+ * até `raio` blocos do jogador (rio não conta). Tentativas falham na maior parte das vezes.
+ */
+export const PESCA_OCEANO = {
+  id: "pescar_oceano", nome: "Pescar no oceano", icone: "🎣",
+  descricao: "Lança a vara em direção ao mar.",
+  requer: "vara_pesca",
+  raio: 1,
+  gera: { item: "peixe", min: 1, max: 3 },
+  chanceSucesso: 0.20,
+  esperaSeg: 3
+};
+
 /* ====================== 6. CONSTRUÇÕES E NÍVEIS ====================== */
 
 /**
@@ -201,11 +248,16 @@ export const ACOES_COLETA = [
  *   biomasProibidos biomas onde NÃO pode (padrão: BIOMAS_SEM_CONSTRUCAO)
  *   vizinhoDeBioma  exige um bloco desse bioma colado (acima/abaixo/esquerda/direita)
  *   nivelEmPedra    nível inicial se colocada sobre um bloco de pedra
+ *   nivelEmBioma    nível inicial por bioma, ex.: { PLANICIE: 2 }
+ *   producao        o que é produzido sozinho a cada `intervaloSeg`: { item, min?, max? } (plantação)
+ *                   ou { chancePoeira, tabela } (pedreira)
+ *   aterro          { intervaloSeg, pontosPorUnidade, semPontos } — destrói o conteúdo e rende pontos
+ *   semMelhoria     true = não tem opção de melhorar
  *   niveis          lista de níveis; niveis[0] é o básico:
  *       pontos      pontos que a construção vale NESSE nível (subir de nível soma a diferença)
  *       custo       materiais para SUBIR até esse nível
  *       slots       espaços de armazenamento (sem `slots` = não guarda itens)
- *       intervaloSeg / chanceRara   só da pedreira: produção de pedra
+ *       intervaloSeg   produção automática (pedreira, plantação)
  * Para criar outra construção: acrescente aqui, uma receita em RECEITAS_ITENS, o item em
  * ITENS e (se quiser) uma missão que a libere em ARVORE (habilidades.js).
  */
@@ -221,7 +273,8 @@ export const CONSTRUCOES = {
     ]
   },
   bau: {
-    nome: "Baú", icone: "📦", destruivel: true, item: "bau",
+    nome: "Armazém", icone: "📦", destruivel: true, item: "bau",
+    compartilhado: true, // o conteúdo fica no servidor e qualquer jogador pode guardar e retirar itens
     descricao: "Armazenamento extra em qualquer bloco vazio.",
     niveis: [
       { slots: 8,  pontos: 1 },
@@ -233,11 +286,47 @@ export const CONSTRUCOES = {
     nome: "Pedreira", icone: "⛰️", destruivel: true, item: "pedreira",
     descricao: "Produz pedra sozinha. Em um bloco de pedra, já começa no nível 2.",
     blocos: ["nada", "pedra"], nivelEmPedra: 2,
+    // Cada ciclo: 10% de poeira; nos outros 90% sorteia um item pela tabela (pesos em %)
+    producao: {
+      chancePoeira: 0.10,
+      tabela: [
+        { item: "pedra", peso: 55 }, { item: "carvao", peso: 10 }, { item: "cobre", peso: 15 },
+        { item: "ferro", peso: 15 }, { item: "pedra_rara", peso: 2.5 }, { item: "joia_rara", peso: 2.5 }
+      ]
+    },
     niveis: [
-      { slots: 2, pontos: 4,  intervaloSeg: 10, chanceRara: 0.01 },
-      { slots: 2, pontos: 8,  intervaloSeg: 8,  chanceRara: 0.02, custo: { madeira: 10, pedra: 10 } },
-      { slots: 2, pontos: 14, intervaloSeg: 6,  chanceRara: 0.04, custo: { madeira: 15, pedra: 20, pedra_rara: 1 } }
+      { slots: 2, pontos: 4,  intervaloSeg: 10 },
+      { slots: 2, pontos: 8,  intervaloSeg: 8,  custo: { madeira: 10, pedra: 10 } },
+      { slots: 2, pontos: 14, intervaloSeg: 6,  custo: { madeira: 15, pedra: 20, pedra_rara: 1 } }
     ]
+  },
+  aterro: {
+    nome: "Aterro sanitário", icone: "🗑️", destruivel: true, item: "aterro", semMelhoria: true,
+    descricao: "Destrói os itens guardados nele e dá pontos por isso.",
+    // A cada `intervaloSeg` apaga tudo; cada unidade destruída vale `pontosPorUnidade` (menos as de `semPontos`)
+    aterro: { intervaloSeg: 30, pontosPorUnidade: 2, semPontos: ["gelo", "areia"] },
+    niveis: [{ slots: 8, pontos: 5 }]
+  },
+  plantacao: {
+    nome: "Plantação", icone: "🌾", destruivel: true, item: "plantacao",
+    descricao: "Produz frutas sozinha. Em planície, já começa no nível 2.",
+    nivelEmBioma: { PLANICIE: 2 },
+    producao: { item: "fruta", min: 3, max: 6 },
+    niveis: [
+      { slots: 2, pontos: 3,  intervaloSeg: 60 },
+      { slots: 2, pontos: 6,  intervaloSeg: 30, custo: { madeira: 10, fruta: 5 } },
+      { slots: 2, pontos: 11, intervaloSeg: 20, custo: { madeira: 20, fruta: 10 } }
+    ]
+  },
+  refinaria: {
+    nome: "Refinaria", icone: "🏭", destruivel: true, item: "refinaria", refinaria: true,
+    descricao: "Queima combustível para cozinhar itens.",
+    niveis: [{ pontos: 6 }]
+  },
+  mercador: {
+    nome: "Mercador", icone: "🧙", destruivel: false, somenteNatural: true,
+    descricao: "Troca itens. Não pode ser construído nem destruído.",
+    niveis: [{ pontos: 0 }]
   },
   porto: {
     nome: "Porto", icone: "⚓", destruivel: true, item: "porto",
@@ -285,11 +374,78 @@ export const RECEITAS_ITENS = {
   picareta:   { item: "picareta",   custo: { madeira: 5 },            unico: true, descricao: "Quebra pedras." },
   vara_pesca: { item: "vara_pesca", custo: { madeira: 3 },            unico: true, descricao: "Pesca em rios, mares e praias." },
   lanca:      { item: "lanca",      custo: { madeira: 4, pedra: 1 },  unico: true, descricao: "Caça animais em terra." },
+  sapato:     { item: "sapato",     custo: { pele: 3 },               unico: true, descricao: "Deixa você mais veloz." },
 
   // Construções: depois de fabricadas, são colocadas em um bloco do mapa
   bau:        { item: "bau",        custo: { madeira: 6 },                          descricao: "Construção de armazenamento." },
+  plantacao:  { item: "plantacao",  custo: { fruta: 10, madeira: 5 },              descricao: "Construção que produz frutas." },
+  aterro:     { item: "aterro",     custo: { ferro: 2, pedra: 4 },                descricao: "Construção que destrói itens por pontos." },
+  refinaria:  { item: "refinaria",  custo: { pedra: 4, carvao: 2 },               descricao: "Construção que cozinha itens." },
   pedreira:   { item: "pedreira",   custo: { madeira: 10, pedra: 10 },  nivelCasa: 2, descricao: "Construção que produz pedra." },
   porto:      { item: "porto",      custo: { madeira: 15, pedra: 5 },   nivelCasa: 2, descricao: "Construção que dá acesso ao oceano." },
   monumento:  { item: "monumento",  custo: { pedra: 20, madeira: 10 },  nivelCasa: 3, descricao: "Construção que rende pontos." },
   templo:     { item: "templo",     custo: { pedra: 20, areia: 10, fruta: 5 }, nivelCasa: 4, descricao: "Construção que rende pontos." }
 };
+
+/**
+ * Regras da refinaria (só no cliente do dono; ver refinaria.js).
+ *   combustivel   itens aceitos no espaço de queima e quantos pontos de potência cada um dá
+ *   custoPotencia pontos gastos para cozinhar 1 unidade
+ *   cozimentos    item cozido → item resultante
+ */
+export const REFINARIA = {
+  combustivel: { madeira: 1, carvao: 4 },
+  custoPotencia: 2,
+  cozimentos: {
+    ferro: "ferro_cozido",
+    cobre: "cobre_cozido",
+    carne: "refeicao",
+    pedra_rara: "joia_rara",
+    fruta: "tinta",
+    areia: "vidro"
+  }
+};
+
+/* ============================ 9. MERCADOR ============================ */
+
+/**
+ * Valor de cada item que o mercador negocia (os demais itens não podem ser trocados).
+ * Uma troca é justa quando valor × quantidade é igual nos dois lados.
+ */
+export const VALOR_TROCA = {
+  peixe: 1, madeira: 1, fruta: 1, pedra: 1, pele: 1, carne: 1, vidro: 1,
+  carvao: 2,
+  ferro: 4, cobre: 4,
+  pedra_rara: 10, joia_rara: 12,
+  picareta: 5, machado: 4, vara_pesca: 3, lanca: 5, sapato: 3
+};
+/** Estes itens aparecem sempre em quantidade 1 nas trocas. */
+export const ITENS_TROCA_UNITARIOS = ["picareta", "machado", "vara_pesca", "lanca", "sapato", "joia_rara"];
+export const TROCAS_POR_MERCADOR = 3;
+export const USOS_POR_TROCA = 5; // vezes que cada troca pode ser feita (somando todos os jogadores)
+
+/* ====================== 8. VELOCIDADE E ESTRUTURAS NATURAIS ====================== */
+
+/** Espera entre passos (ms). O servidor aplica; o jogador não é avisado disso. */
+export const ESPERA_PASSO_MS = 250;
+export const ESPERA_PASSO_SAPATO_MS = 100;   // com sapato no inventário
+export const ESPERA_PASSO_OCEANO_MS = 350;  // dentro do oceano (vale mesmo com sapato)
+
+/**
+ * Monumentos e templos "naturais": nascem sem dono ao criar o mundo, em blocos vazios de
+ * terra, com poucos espaços de itens que qualquer jogador pode pegar.
+ */
+export const CHANCE_ESTRUTURA_NATURAL = 0.012; // por bloco elegível
+export const SLOTS_ESTRUTURA_NATURAL = 4;
+/** Tesouros possíveis: cada espaço sorteia uma destas linhas e uma quantidade entre min e max (0 = vazio). */
+export const TESOURO_NATURAL = [
+  { item: "pedra",      min: 0, max: 8 },
+  { item: "pedra_rara", min: 0, max: 1 },
+  { item: "joia_rara",  min: 0, max: 1 },
+  { item: "cobre",      min: 0, max: 4 },
+  { item: "madeira",    min: 0, max: 10 },
+  { item: "fruta",      min: 0, max: 6 },
+  { item: "pele",       min: 0, max: 3 },
+  { item: "carvao",     min: 0, max: 4 },
+  { item: "ferro",      min: 0, max: 2 }
+];

@@ -6,7 +6,7 @@
  *  2. Gerenciar as salas: o primeiro jogador a usar um código de sala vira HOST
  *     (e define a seed e o tamanho do mapa); quem entrar depois vira GUEST.
  *  3. Validar e retransmitir os movimentos (o servidor é a autoridade das posições).
- *  4. Guardar as CONSTRUÇÕES de cada sala (casas, baús...) e validar construir,
+ *  4. Guardar as CONSTRUÇÕES de cada sala (casas, armazéns...) e validar construir,
  *     melhorar e destruir.
  *  5. Controlar o TEMPO da partida (escolhido pelo host), a PONTUAÇÃO (valor das
  *     construções de cada jogador) e o PLACAR final, quando a sala é encerrada.
@@ -22,6 +22,10 @@
  *   { tipo: "mover", dx, dy }                       andar 1 bloco (dx/dy: -1, 0 ou 1)
  *   { tipo: "construir", construcao }               coloca uma construção (ex.: "bau") no bloco atual
  *   { tipo: "coletar", acao }                       faz uma ação de coleta que depende do bloco
+ *   { tipo: "pegar_natural", indice }               pega um item de monumento/templo sem dono
+ *   { tipo: "guardar", item, qtd } / { tipo: "retirar", indice }   usa o armazém do bloco (de qualquer dono)
+ *   { tipo: "aterro", id, pontos }                  pontos ganhos ao destruir itens no aterro
+ *   { tipo: "trocar", indice }                      faz uma troca com o mercador do bloco
  *   { tipo: "melhorar" }                            sobe 1 nível a construção do bloco atual
  *   { tipo: "destruir" }                            destrói a construção do bloco atual
  *
@@ -37,7 +41,8 @@
  *   { tipo: "bloco_alterado", x, y, conteudo }      um objeto do mapa sumiu (conteudo: "nada")
  *   { tipo: "placar_parcial", pontos }              pontos atuais: { idDoJogador: pontos }
  *   { tipo: "fim_de_jogo", placar, vencedores }     acabou o tempo; a sala é encerrada
- *   { tipo: "acao_ok", destruido? } | { tipo: "acao_negada", motivo }
+ *   { tipo: "natural_atualizado", id, slots? | trocas? }  alguém pegou um item / fez uma troca em um bloco especial
+ *   { tipo: "acao_ok", destruido?, item?, qtd? } | { tipo: "acao_negada", motivo }
  *                                                   resposta a construir/melhorar/destruir/coletar
  *   { tipo: "sala_fechada", motivo }                o host saiu; a sala acabou
  *   { tipo: "erro", mensagem }                      entrada recusada
@@ -53,10 +58,15 @@ import { WebSocketServer } from "ws";
 
 import { gerarMundo } from "./public/js/mundo.js";
 import {
-  CONSTRUCOES, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
+  ESPERA_PASSO_MS, ESPERA_PASSO_SAPATO_MS, ESPERA_PASSO_OCEANO_MS,
+  CHANCE_ESTRUTURA_NATURAL, SLOTS_ESTRUTURA_NATURAL, TESOURO_NATURAL
 } from "./public/js/config.js";
 import {
-  acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento
+  CONSTRUCOES, ITENS, MAX_POR_SLOT, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
+} from "./public/js/config.js";
+import {
+  acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento,
+  chanceDeDestruir, sortearTrocasDoMercador
 } from "./public/js/regras.js";
 
 /* ============================== CONFIGURAÇÃO ============================== */
@@ -70,6 +80,9 @@ const MAX_JOGADORES_POR_SALA = 8;
 const INTERVALO_PING_MS = 30000; // detecta conexões mortas
 
 // Só para testes: ESCALA_TEMPO=60 faz cada "minuto" de partida durar 1 segundo
+// Folga para atrasos de rede ao medir a espera entre passos
+const TOLERANCIA_PASSO_MS = 30;
+
 const ESCALA_TEMPO = Number(process.env.ESCALA_TEMPO) || 1;
 
 // Cores que identificam os jogadores no mapa
@@ -196,6 +209,7 @@ function criarConstrucao(sala, dono, tipo, x, y, nivel = 1) {
     tipo,
     donoId: dono.id,
     donoNome: dono.nome,
+    criadaEm: Date.now(),
     x,
     y,
     nivel
@@ -205,6 +219,69 @@ function criarConstrucao(sala, dono, tipo, x, y, nivel = 1) {
   sala.construcoes.get(dono.id).push(construcao);
   sala.construcoesPorPosicao.set(chavePosicao(x, y), construcao);
   return construcao;
+}
+
+/**
+ * Cria uma estrutura NATURAL (monumento/templo sem dono) com espaços de itens que qualquer
+ * jogador pode pegar. Fica na lista de construções sob a chave `null` (sem dono), então
+ * não conta pontos para ninguém.
+ */
+function criarEstruturaNatural(sala, tipo, x, y, extras) {
+  const construcao = {
+    id: sala.proximoIdConstrucao++, tipo, donoId: null, donoNome: null,
+    x, y, nivel: 1, natural: true, ...extras // slots (monumento/templo) ou trocas (mercador)
+  };
+  if (!sala.construcoes.has(null)) sala.construcoes.set(null, []);
+  sala.construcoes.get(null).push(construcao);
+  sala.construcoesPorPosicao.set(chavePosicao(x, y), construcao);
+  return construcao;
+}
+
+/** Gerador pseudoaleatório pequeno (mulberry32): o mesmo seed gera as mesmas estruturas. */
+function criarAleatorio(semente) {
+  let a = (semente >>> 0) + 0x6d2b79f5;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Sorteia o conteúdo dos espaços de uma estrutura natural (pelo menos um espaço vem preenchido). */
+function sortearTesouro(aleatorio) {
+  const slots = [];
+  const linhas = [...TESOURO_NATURAL];
+  for (let i = 0; i < SLOTS_ESTRUTURA_NATURAL && linhas.length; i++) {
+    const [linha] = linhas.splice(Math.floor(aleatorio() * linhas.length), 1); // sem repetir item
+    const qtd = linha.min + Math.floor(aleatorio() * (linha.max - linha.min + 1));
+    slots.push(qtd > 0 ? { item: linha.item, qtd } : null);
+  }
+  if (slots.every((s) => s === null)) slots[0] = { item: "pedra", qtd: 1 };
+  return slots;
+}
+
+/**
+ * Espalha blocos especiais sem dono (raros) em blocos vazios de terra: monumento e templo
+ * (com tesouro) ou mercador (com trocas). Qualquer jogador usa, ninguém destrói.
+ */
+function gerarEstruturasNaturais(sala) {
+  const aleatorio = criarAleatorio(sala.seed + 424242);
+  for (const linha of sala.matriz) {
+    for (const celula of linha) {
+      if (celula.conteudo !== "nada" || BIOMAS_SEM_CONSTRUCAO.includes(celula.bioma)) continue;
+      if (aleatorio() >= CHANCE_ESTRUTURA_NATURAL) continue;
+      const sorteio = aleatorio();
+      if (sorteio < 0.35) {
+        criarEstruturaNatural(sala, "monumento", celula.x, celula.y, { slots: sortearTesouro(aleatorio) });
+      } else if (sorteio < 0.70) {
+        criarEstruturaNatural(sala, "templo", celula.x, celula.y, { slots: sortearTesouro(aleatorio) });
+      } else {
+        criarEstruturaNatural(sala, "mercador", celula.x, celula.y, { trocas: sortearTrocasDoMercador(aleatorio) });
+      }
+    }
+  }
 }
 
 /** Remove a construção da lista do respectivo jogador e do índice por posição. */
@@ -250,7 +327,7 @@ function listarAlteracoes(sala) {
 /** Pontos de cada jogador da sala: { idDoJogador: pontos }. Vêm do valor das construções que ele tem. */
 function calcularPontos(sala) {
   return Object.fromEntries(
-    [...sala.jogadores.keys()].map((id) => [id, somarPontos(obterConstrucoes(sala, id))])
+    [...sala.jogadores.entries()].map(([id, j]) => [id, somarPontos(obterConstrucoes(sala, id)) + j.pontosExtras])
   );
 }
 
@@ -382,6 +459,7 @@ function tratarEntrar(ws, msg) {
       construcoesPorPosicao: new Map(),
       proximoIdConstrucao: 1
     };
+    gerarEstruturasNaturais(sala);
     salas.set(codigo, sala);
     sala.temporizador = setTimeout(() => encerrarPartida(sala), duracaoMs); // o tempo começa agora
     papel = "host";
@@ -405,6 +483,9 @@ function tratarEntrar(ws, msg) {
     x: bloco.x,
     y: bloco.y,
     cor: escolherCor(sala),
+    pontosExtras: 0,  // pontos que não vêm de construções (ex.: itens destruídos no aterro)
+    ultimoPasso: 0,   // instante (ms) do último passo, para a espera entre passos
+    sapato: false,    // informado pelo cliente: tem sapato no inventário
     ws
   };
 
@@ -481,6 +562,12 @@ function tratarMover(ws, msg) {
     Number.isInteger(dx) && Number.isInteger(dy) && Math.abs(dx) + Math.abs(dy) === 1;
   if (!passoValido) return;
 
+  // Espera entre passos (silenciosa): 0,8s; 0,6s com sapato; sempre 1s dentro do oceano
+  const noOceano = sala.matriz[jogador.y][jogador.x].bioma === "OCEANO";
+  const espera = noOceano ? ESPERA_PASSO_OCEANO_MS : jogador.sapato ? ESPERA_PASSO_SAPATO_MS : ESPERA_PASSO_MS;
+  const agora = Date.now();
+  if (agora - jogador.ultimoPasso < espera - TOLERANCIA_PASSO_MS) return;
+
   const novoX = jogador.x + dx;
   const novoY = jogador.y + dy;
   if (novoX < 0 || novoY < 0 || novoX >= sala.tamanho || novoY >= sala.tamanho) return;
@@ -492,6 +579,7 @@ function tratarMover(ws, msg) {
 
   jogador.x = novoX;
   jogador.y = novoY;
+  jogador.ultimoPasso = agora;
   transmitir(sala, { tipo: "jogador_moveu", id: jogador.id, x: novoX, y: novoY });
 }
 
@@ -509,7 +597,7 @@ function tratarConstruir(ws, msg) {
   if (!jogador || !sala) return;
 
   const tipo = msg.construcao;
-  if (!Object.hasOwn(CONSTRUCOES, tipo) || tipo === "casa") {
+  if (!Object.hasOwn(CONSTRUCOES, tipo) || tipo === "casa" || CONSTRUCOES[tipo].somenteNatural) {
     return negar(ws, "Construção inválida.");
   }
 
@@ -520,6 +608,7 @@ function tratarConstruir(ws, msg) {
 
   const nivel = nivelInicial(tipo, sala.matriz[y][x]); // antes de limpar o conteúdo
   const construcao = criarConstrucao(sala, jogador, tipo, x, y, nivel);
+  if (CONSTRUCOES[tipo].compartilhado) construcao.slots = []; // conteúdo do armazém (guardado no servidor)
 
   if (limparConteudo(sala, x, y)) {
     transmitir(sala, { tipo: "bloco_alterado", x, y, conteudo: "nada" });
@@ -535,6 +624,10 @@ function obterConstrucaoDoJogador(ws) {
   const construcao = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
   if (!construcao) {
     negar(ws, "Não há construção neste bloco.");
+    return null;
+  }
+  if (construcao.natural) {
+    negar(ws, "Esta estrutura antiga não tem dono: ninguém pode melhorá-la ou destruí-la.");
     return null;
   }
   if (construcao.donoId !== jogador.id) {
@@ -570,6 +663,8 @@ function tratarDestruir(ws) {
     return negar(ws, "Esta construção não pode ser destruída.");
   }
 
+  if (construcao.slots?.length) return negar(ws, "Esvazie o armazém antes de destruí-lo.");
+
   removerConstrucao(ws.sala, construcao);
   transmitir(ws.sala, {
     tipo: "construcao_removida",
@@ -602,11 +697,139 @@ function tratarColetar(ws, msg) {
     return negar(ws, "Essa ação não é mais possível neste bloco.");
   }
 
-  const destruido = Math.random() < (acao.chanceDestruir ?? 0);
+  const destruido = Math.random() < chanceDeDestruir(acao, celula.bioma);
   if (destruido && limparConteudo(sala, x, y)) {
     transmitir(sala, { tipo: "bloco_alterado", x, y, conteudo: "nada" });
   }
   enviar(ws, { tipo: "acao_ok", destruido });
+}
+
+/* ===================== SAPATO E ESTRUTURAS NATURAIS ===================== */
+
+/** O cliente informa se tem sapato no inventário (muda a espera entre passos). */
+function tratarSapato(ws, msg) {
+  if (ws.jogador) ws.jogador.sapato = msg.tem === true;
+}
+
+/**
+ * Pega o item de um espaço da estrutura natural do bloco atual. O servidor decide quem
+ * pegou primeiro; o espaço fica vazio para todos.
+ */
+function tratarPegarNatural(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const construcao = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
+  if (!construcao?.natural) return negar(ws, "Não há estrutura antiga neste bloco.");
+
+  const slot = construcao.slots && Number.isInteger(msg.indice) ? construcao.slots[msg.indice] : null;
+  if (!slot) return negar(ws, "Este espaço já está vazio.");
+
+  construcao.slots[msg.indice] = null;
+  transmitir(sala, { tipo: "natural_atualizado", id: construcao.id, slots: construcao.slots });
+  enviar(ws, { tipo: "acao_ok", item: slot.item, qtd: slot.qtd });
+}
+
+/* ===================== ARMAZÉM (USADO POR TODOS) ===================== */
+
+/** O armazém compartilhado do bloco atual do jogador (de qualquer dono), ou null. */
+function obterArmazemDoBloco(ws) {
+  const { jogador, sala } = ws;
+  const construcao = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
+  return construcao && CONSTRUCOES[construcao.tipo].compartilhado ? construcao : null;
+}
+
+/** Guarda `qtd` de `item` no armazém (completa pilhas iguais antes de abrir espaço novo). Devolve quanto coube. */
+function guardarNoArmazem(construcao, item, qtd) {
+  const capacidade = CONSTRUCOES[construcao.tipo].niveis[construcao.nivel - 1].slots;
+  let restante = qtd;
+  for (const slot of construcao.slots) {
+    if (slot.item !== item || restante <= 0) continue;
+    const colocar = Math.min(restante, MAX_POR_SLOT - slot.qtd);
+    slot.qtd += colocar;
+    restante -= colocar;
+  }
+  while (restante > 0 && construcao.slots.length < capacidade) {
+    const colocar = Math.min(restante, MAX_POR_SLOT);
+    construcao.slots.push({ item, qtd: colocar });
+    restante -= colocar;
+  }
+  return qtd - restante;
+}
+
+/** { tipo: "guardar", item, qtd }: o jogador põe itens no armazém em que está. */
+function tratarGuardar(ws, msg) {
+  if (!ws.jogador || !ws.sala) return;
+  const construcao = obterArmazemDoBloco(ws);
+  if (!construcao) return negar(ws, "Não há armazém neste bloco.");
+  if (!Object.hasOwn(ITENS, msg.item) || !Number.isInteger(msg.qtd) || msg.qtd < 1 || msg.qtd > MAX_POR_SLOT) {
+    return negar(ws, "Pedido inválido.");
+  }
+
+  const guardado = guardarNoArmazem(construcao, msg.item, msg.qtd);
+  if (guardado === 0) return negar(ws, "O armazém está cheio.");
+
+  transmitir(ws.sala, { tipo: "armazem_atualizado", id: construcao.id, slots: construcao.slots });
+  enviar(ws, { tipo: "acao_ok", qtd: guardado });
+}
+
+/** { tipo: "retirar", indice }: o jogador leva um espaço inteiro do armazém. */
+function tratarRetirar(ws, msg) {
+  if (!ws.jogador || !ws.sala) return;
+  const construcao = obterArmazemDoBloco(ws);
+  if (!construcao) return negar(ws, "Não há armazém neste bloco.");
+
+  const slot = Number.isInteger(msg.indice) ? construcao.slots[msg.indice] : null;
+  if (!slot) return negar(ws, "Este espaço já está vazio.");
+
+  construcao.slots.splice(msg.indice, 1);
+  transmitir(ws.sala, { tipo: "armazem_atualizado", id: construcao.id, slots: construcao.slots });
+  enviar(ws, { tipo: "acao_ok", item: slot.item, qtd: slot.qtd });
+}
+
+/**
+ * { tipo: "aterro", id, pontos }: o aterro do jogador destruiu itens e rendeu pontos.
+ * O conteúdo do aterro fica no cliente, então o servidor só confere o que consegue:
+ * a construção existe e é um aterro do jogador, passou quase o intervalo desde a última
+ * limpeza e o valor cabe nos 8 espaços (valor máximo possível).
+ */
+function tratarAterro(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const construcao = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.id && c.tipo === "aterro");
+  if (!construcao) return;
+
+  const def = CONSTRUCOES.aterro;
+  const maximo = def.niveis[0].slots * MAX_POR_SLOT * def.aterro.pontosPorUnidade;
+  const agora = Date.now();
+  const minimo = def.aterro.intervaloSeg * 1000 - 5000; // folga de 5s para atrasos
+  if (!Number.isInteger(msg.pontos) || msg.pontos < 0 || msg.pontos > maximo) return;
+  if (agora - (construcao.ultimaLimpeza ?? construcao.criadaEm ?? 0) < minimo) return;
+
+  construcao.ultimaLimpeza = agora;
+  jogador.pontosExtras += msg.pontos;
+  transmitirPontos(sala);
+}
+
+/**
+ * Troca com o mercador do bloco atual. O servidor controla quantas vezes cada troca ainda
+ * pode ser feita (valem para todos os jogadores juntos) e informa o que foi trocado.
+ */
+function tratarTrocar(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const construcao = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
+  if (!construcao?.trocas) return negar(ws, "Não há mercador neste bloco.");
+
+  const troca = Number.isInteger(msg.indice) ? construcao.trocas[msg.indice] : null;
+  if (!troca) return negar(ws, "Troca inválida.");
+  if (troca.restantes <= 0) return negar(ws, "Esta troca já se esgotou.");
+
+  troca.restantes--;
+  transmitir(sala, { tipo: "natural_atualizado", id: construcao.id, trocas: construcao.trocas });
+  enviar(ws, { tipo: "acao_ok", da: troca.da, recebe: troca.recebe });
 }
 
 /* ================================ WEBSOCKET ================================ */
@@ -633,6 +856,12 @@ wss.on("connection", (ws) => {
       case "construir": tratarConstruir(ws, msg); break;
       case "coletar": tratarColetar(ws, msg); break;
       case "melhorar": tratarMelhorar(ws); break;
+      case "sapato": tratarSapato(ws, msg); break;
+      case "pegar_natural": tratarPegarNatural(ws, msg); break;
+      case "trocar": tratarTrocar(ws, msg); break;
+      case "aterro": tratarAterro(ws, msg); break;
+      case "guardar": tratarGuardar(ws, msg); break;
+      case "retirar": tratarRetirar(ws, msg); break;
       case "destruir": tratarDestruir(ws); break;
     }
   });

@@ -4,11 +4,13 @@
  *
  * Organização:
  *   1. Coleta       3. Pontos
- *   2. Construção   4. Movimento (oceano e porto) e raridades
+ *   2. Construção   4. Mercador (trocas)
+ *   (mais: movimento no oceano e raridades, no fim)
  */
 
 import {
-  CONSTRUCOES, BIOMAS, CONTEUDOS, BIOMAS_SEM_CONSTRUCAO, CHANCE_JOIA_ENTRE_RAROS
+  CONSTRUCOES, BIOMAS, CONTEUDOS, BIOMAS_SEM_CONSTRUCAO, CHANCE_JOIA_ENTRE_RAROS,
+  VALOR_TROCA, ITENS_TROCA_UNITARIOS, TROCAS_POR_MERCADOR, USOS_POR_TROCA, MAX_POR_SLOT
 } from "./config.js";
 
 /* ================================ 1. COLETA ================================ */
@@ -33,6 +35,16 @@ const VIZINHOS = [[0, -1], [0, 1], [-1, 0], [1, 0]]; // cima, baixo, esquerda, d
 /** Algum bloco colado (nas 4 direções) tem este bioma? */
 export function temVizinhoDoBioma(matriz, x, y, bioma) {
   return VIZINHOS.some(([dx, dy]) => matriz[y + dy]?.[x + dx]?.bioma === bioma);
+}
+
+/** Há um bloco de OCEANO a até `raio` blocos (inclusive na diagonal e no próprio bloco)? Rio não conta. */
+export function temOceanoPerto(matriz, x, y, raio) {
+  for (let dy = -raio; dy <= raio; dy++) {
+    for (let dx = -raio; dx <= raio; dx++) {
+      if (matriz[y + dy]?.[x + dx]?.bioma === "OCEANO") return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -63,10 +75,11 @@ export function motivoNaoPodeColocar(tipo, matriz, x, y, existeConstrucao) {
   return null;
 }
 
-/** Nível em que a construção nasce (ex.: pedreira sobre pedra já começa no nível 2). */
+/** Nível em que a construção nasce (pedreira sobre pedra e plantação em planície começam no nível 2). */
 export function nivelInicial(tipo, celula) {
   const def = CONSTRUCOES[tipo];
-  return def.nivelEmPedra && celula.conteudo === "pedra" ? def.nivelEmPedra : 1;
+  if (def.nivelEmPedra && celula.conteudo === "pedra") return def.nivelEmPedra;
+  return def.nivelEmBioma?.[celula.bioma] ?? 1;
 }
 
 /* ================================== 3. PONTOS ================================== */
@@ -92,6 +105,58 @@ export function motivoBloqueioDeMovimento(origem, destino, origemTemPorto) {
   if (destino.bioma !== "OCEANO") return null;
   if (origem.bioma === "OCEANO" || origemTemPorto) return null;
   return "🌊 Você só entra no oceano passando por um porto.";
+}
+
+/** Chance de o objeto do bloco sumir depois da ação, considerando o bioma (ex.: animais do rio). */
+export function chanceDeDestruir(acao, bioma) {
+  return acao.chanceDestruirPorBioma?.[bioma] ?? acao.chanceDestruir ?? 0;
+}
+
+/* ================================ 4. MERCADOR ================================ */
+
+/** Quantidades possíveis de um item em uma troca (ferramentas e joia rara: só 1; o resto: 1 a MAX_POR_SLOT). */
+function quantidadesPossiveis(item) {
+  if (ITENS_TROCA_UNITARIOS.includes(item)) return [1];
+  return Array.from({ length: MAX_POR_SLOT }, (_, i) => i + 1);
+}
+
+/**
+ * Sorteia UMA troca justa: { da: {item, qtd}, recebe: {item, qtd} }, com
+ * valor(da) × qtd = valor(recebe) × qtd. `aleatorio` devolve números de 0 a 1.
+ * `jaUsadas`: pares já sorteados ("a|b" sem ordem) para não repetir troca.
+ */
+export function sortearTroca(aleatorio, jaUsadas = new Set()) {
+  const itens = Object.keys(VALOR_TROCA);
+  for (let tentativa = 0; tentativa < 500; tentativa++) {
+    const a = itens[Math.floor(aleatorio() * itens.length)];
+    const b = itens[Math.floor(aleatorio() * itens.length)];
+    if (a === b || jaUsadas.has([a, b].sort().join("|"))) continue;
+
+    const pares = [];
+    for (const qa of quantidadesPossiveis(a)) {
+      for (const qb of quantidadesPossiveis(b)) {
+        if (VALOR_TROCA[a] * qa === VALOR_TROCA[b] * qb) pares.push([qa, qb]);
+      }
+    }
+    if (!pares.length) continue;
+
+    const [qa, qb] = pares[Math.floor(aleatorio() * pares.length)];
+    jaUsadas.add([a, b].sort().join("|"));
+    return { da: { item: a, qtd: qa }, recebe: { item: b, qtd: qb } };
+  }
+  return null;
+}
+
+/** As trocas de um mercador: TROCAS_POR_MERCADOR trocas diferentes, cada uma com USOS_POR_TROCA usos. */
+export function sortearTrocasDoMercador(aleatorio) {
+  const usadas = new Set();
+  const trocas = [];
+  while (trocas.length < TROCAS_POR_MERCADOR) {
+    const troca = sortearTroca(aleatorio, usadas);
+    if (!troca) break;
+    trocas.push({ ...troca, restantes: USOS_POR_TROCA });
+  }
+  return trocas;
 }
 
 /** Sorteia um item raro: joia rara ou pedra rara. */
