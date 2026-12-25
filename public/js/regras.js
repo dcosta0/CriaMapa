@@ -10,8 +10,10 @@
 
 import {
   CONSTRUCOES, BIOMAS, CONTEUDOS, BIOMAS_SEM_CONSTRUCAO, CHANCE_JOIA_ENTRE_RAROS,
-  VALOR_TROCA, ITENS_TROCA_UNITARIOS, TROCAS_POR_MERCADOR, USOS_POR_TROCA, MAX_POR_SLOT
+  VALOR_TROCA, ITENS_TROCA_UNITARIOS, TROCAS_POR_MERCADOR, USOS_POR_TROCA, MAX_POR_SLOT,
+  ACOES_COLETA, EXPLORADORES, ITENS, PRESENTE_NATALINO
 } from "./config.js";
+import { sortearInteiro } from "./util.js";
 
 /* ================================ 1. COLETA ================================ */
 
@@ -61,6 +63,11 @@ export function motivoNaoPodeColocar(tipo, matriz, x, y, existeConstrucao) {
   if (!permitidos.includes(celula.conteudo)) {
     const nomes = permitidos.map((c) => `'${CONTEUDOS[c].nome.toLowerCase()}'`).join(" ou ");
     return `Só é possível colocar ${def.nome} em blocos com ${nomes}.`;
+  }
+
+  if (def.biomasPermitidos && !def.biomasPermitidos.includes(celula.bioma)) {
+    const nomes = def.biomasPermitidos.map((b) => BIOMAS[b].nome.toLowerCase()).join(", ");
+    return `${def.nome} só pode ser colocada em: ${nomes}.`;
   }
 
   const proibidos = def.biomasProibidos ?? BIOMAS_SEM_CONSTRUCAO;
@@ -162,4 +169,126 @@ export function sortearTrocasDoMercador(aleatorio) {
 /** Sorteia um item raro: joia rara ou pedra rara. */
 export function sortearRaro() {
   return Math.random() < CHANCE_JOIA_ENTRE_RAROS ? "joia_rara" : "pedra_rara";
+}
+
+/* ============================== SAQUEADORES ============================== */
+
+/** A construção guarda itens que podem ser saqueados? (não vale casa, refinaria nem blocos naturais) */
+export function podeSerSaqueada(construcao) {
+  if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
+  const def = CONSTRUCOES[construcao.tipo];
+  return !!def && !def.refinaria && !!def.niveis?.[0]?.slots;
+}
+
+/**
+ * Sorteia até `max` UNIDADES aleatórias entre os itens guardados em `slots` ([{ item, qtd }]).
+ * Não altera nada: devolve só o que foi sorteado, como { item: qtd }. Cada unidade tem a
+ * mesma chance, então itens mais abundantes saem mais.
+ */
+export function sortearUnidadesDoSaque(slots, max) {
+  const restante = slots.map((s) => ({ item: s.item, qtd: s.qtd }));
+  const levado = {};
+
+  for (let i = 0; i < max; i++) {
+    const total = restante.reduce((soma, s) => soma + s.qtd, 0);
+    if (total === 0) break;
+
+    let ponto = Math.floor(Math.random() * total);
+    for (const slot of restante) {
+      if (ponto < slot.qtd) {
+        slot.qtd--;
+        levado[slot.item] = (levado[slot.item] || 0) + 1;
+        break;
+      }
+      ponto -= slot.qtd;
+    }
+  }
+  return levado;
+}
+
+/* ============================== GUERREIROS ============================== */
+
+/** Guerreiros podem destruir? Construção de outro jogador, que não seja casa nem natural, fora de bioma de oceano. */
+export function podeSerAtacada(construcao, bioma) {
+  if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
+  return !!CONSTRUCOES[construcao.tipo] && bioma !== "OCEANO";
+}
+
+/* ============================== EXPLORADORES ============================== */
+
+/** Os exploradores conseguem coletar este conteúdo neste bioma? (pedra em qualquer um; árvore e animais onde existem as ações de cortar e caçar) */
+export function explorarPossivel(conteudo, bioma) {
+  if (conteudo === "pedra") return true;
+  const id = conteudo === "arvore" ? "cortar_arvore" : conteudo === "animais" ? "cacar" : null;
+  return !!id && ACOES_COLETA.find((a) => a.id === id).biomas.includes(bioma);
+}
+
+/** Itens que UM golpe/uso de uma ação de coleta renderia, como { item: qtd } (inclui extras, raros e bônus). */
+export function sortearGanhosDaAcao(acao) {
+  const ganhos = {};
+  const somar = (item, qtd) => { ganhos[item] = (ganhos[item] || 0) + qtd; };
+
+  somar(acao.gera.item, sortearInteiro(acao.gera.min, acao.gera.max));
+  for (const extra of acao.extras ?? []) somar(extra.item, sortearInteiro(extra.min, extra.max));
+  if (acao.raro && Math.random() < acao.raro) somar(sortearRaro(), 1);
+  for (const bonus of acao.bonus ?? []) {
+    if (Math.random() < bonus.chance) somar(bonus.item, sortearInteiro(bonus.min, bonus.max));
+  }
+  return ganhos;
+}
+
+/** O que os exploradores levam de um bloco com este conteúdo ({} se não dá para coletar). */
+export function sortearGanhosDoExplorador(conteudo, bioma) {
+  if (!explorarPossivel(conteudo, bioma)) return {};
+
+  const ganhos = {};
+  const somar = (item, qtd) => { ganhos[item] = (ganhos[item] || 0) + qtd; };
+
+  if (conteudo === "pedra") {
+    const picareta = ACOES_COLETA.find((a) => a.id === "minerar_pedra");
+    for (let i = 0; i < EXPLORADORES.picaretadas; i++) {
+      for (const [item, qtd] of Object.entries(sortearGanhosDaAcao(picareta))) somar(item, qtd);
+    }
+  } else if (conteudo === "arvore") {
+    const linha = EXPLORADORES.arvore[Math.floor(Math.random() * EXPLORADORES.arvore.length)];
+    somar(linha.item, sortearInteiro(linha.min, linha.max));
+  } else {
+    for (const linha of EXPLORADORES.animais) somar(linha.item, sortearInteiro(linha.min, linha.max));
+  }
+  return ganhos;
+}
+
+/**
+ * Etapas da exploração ao redor do acampamento: uma lista de blocos NOVOS por área
+ * (3x3, 4x4, 5x5, 6x6), sem o próprio acampamento e só dentro do mapa. Nas áreas de tamanho
+ * par o bloco extra fica para a direita e para baixo (4x4 = de -1 a +2).
+ */
+export function etapasDeExploracao(acampamento, tamanhoMapa) {
+  const visto = new Set([`${acampamento.x},${acampamento.y}`]);
+  return EXPLORADORES.areas.map((lado) => {
+    const de = -Math.floor((lado - 1) / 2);
+    const ate = de + lado - 1;
+    const novos = [];
+    for (let dy = de; dy <= ate; dy++) {
+      for (let dx = de; dx <= ate; dx++) {
+        const x = acampamento.x + dx;
+        const y = acampamento.y + dy;
+        if (x < 0 || y < 0 || x >= tamanhoMapa || y >= tamanhoMapa || visto.has(`${x},${y}`)) continue;
+        visto.add(`${x},${y}`);
+        novos.push({ x, y });
+      }
+    }
+    return novos;
+  });
+}
+
+/* ============================ ÁRVORE NATALINA ============================ */
+
+/** Sorteia o presente da árvore natalina: um item qualquer do jogo e uma quantidade de min a max. */
+export function sortearPresente() {
+  const itens = Object.keys(ITENS);
+  return {
+    item: itens[Math.floor(Math.random() * itens.length)],
+    qtd: sortearInteiro(PRESENTE_NATALINO.min, PRESENTE_NATALINO.max)
+  };
 }

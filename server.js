@@ -26,6 +26,12 @@
  *   { tipo: "guardar", item, qtd } / { tipo: "retirar", indice }   usa o armazém do bloco (de qualquer dono)
  *   { tipo: "aterro", id, pontos }                  pontos ganhos ao destruir itens no aterro
  *   { tipo: "trocar", indice }                      faz uma troca com o mercador do bloco
+ *   { tipo: "decorar", item, missaoNatal? }         põe uma decoração (item com decoracao: true) no bloco atual
+ *   { tipo: "coletar_decoracao", indice, item }     tira uma decoração do bloco atual (de qualquer jogador)
+ *   { tipo: "pegar_presente" }                      pega o presente da árvore natalina do bloco (1 por jogador)
+ *   { tipo: "saque", acampamento, alvo, missao? }   saqueadores (padrão) ou guerreiros ("guerreiros") chegaram ao alvo
+ *   { tipo: "explorar", acampamento, x, y }         os exploradores chegaram ao bloco (x, y) perto do acampamento
+ *   { tipo: "saque_entrega", saqueId, itens }       (do dono do alvo) o que foi tirado: { item: qtd }
  *   { tipo: "melhorar" }                            sobe 1 nível a construção do bloco atual
  *   { tipo: "destruir" }                            destrói a construção do bloco atual
  *
@@ -38,12 +44,16 @@
  *   { tipo: "construcao_criada", construcao }
  *   { tipo: "construcao_melhorada", id, nivel }
  *   { tipo: "construcao_removida", id, x, y, donoId }
+ *   { tipo: "decoracao_atualizada", x, y, itens }   as decorações de um bloco mudaram (lista completa)
  *   { tipo: "bloco_alterado", x, y, conteudo }      um objeto do mapa sumiu (conteudo: "nada")
  *   { tipo: "placar_parcial", pontos }              pontos atuais: { idDoJogador: pontos }
  *   { tipo: "fim_de_jogo", placar, vencedores }     acabou o tempo; a sala é encerrada
- *   { tipo: "natural_atualizado", id, slots? | trocas? }  alguém pegou um item / fez uma troca em um bloco especial
+ *   { tipo: "natural_atualizado", id, slots? | trocas? | pegaram? }  alguém pegou um item / fez uma troca em um bloco especial
  *   { tipo: "acao_ok", destruido?, item?, qtd? } | { tipo: "acao_negada", motivo }
  *                                                   resposta a construir/melhorar/destruir/coletar
+ *   { tipo: "saque_pedido", saqueId, construcao, max }  (ao dono do alvo) tire até `max` unidades aleatórias
+ *   { tipo: "saque_resultado", acampamento, sucesso, itens }  (a quem saqueou ou atacou) resultado
+ *   { tipo: "explorar_resultado", acampamento, x, y, conteudo }  o que havia no bloco (e foi removido); null = nada
  *   { tipo: "sala_fechada", motivo }                o host saiu; a sala acabou
  *   { tipo: "erro", mensagem }                      entrada recusada
  * --------------------------------------------------------------------------
@@ -59,14 +69,16 @@ import { WebSocketServer } from "ws";
 import { gerarMundo } from "./public/js/mundo.js";
 import {
   ESPERA_PASSO_MS, ESPERA_PASSO_SAPATO_MS, ESPERA_PASSO_OCEANO_MS,
-  CHANCE_ESTRUTURA_NATURAL, SLOTS_ESTRUTURA_NATURAL, TESOURO_NATURAL
+  CHANCE_ESTRUTURA_NATURAL, SLOTS_ESTRUTURA_NATURAL, TESOURO_NATURAL, SAQUE, GUERREIROS, EXPLORADORES,
+  MAX_DECORACOES_POR_BLOCO
 } from "./public/js/config.js";
 import {
   CONSTRUCOES, ITENS, MAX_POR_SLOT, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
 } from "./public/js/config.js";
 import {
   acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento,
-  chanceDeDestruir, sortearTrocasDoMercador
+  chanceDeDestruir, sortearTrocasDoMercador, podeSerSaqueada, sortearUnidadesDoSaque,
+  podeSerAtacada, explorarPossivel, sortearPresente
 } from "./public/js/regras.js";
 
 /* ============================== CONFIGURAÇÃO ============================== */
@@ -273,13 +285,18 @@ function gerarEstruturasNaturais(sala) {
       if (celula.conteudo !== "nada" || BIOMAS_SEM_CONSTRUCAO.includes(celula.bioma)) continue;
       if (aleatorio() >= CHANCE_ESTRUTURA_NATURAL) continue;
       const sorteio = aleatorio();
+      let tipo, extras;
       if (sorteio < 0.35) {
-        criarEstruturaNatural(sala, "monumento", celula.x, celula.y, { slots: sortearTesouro(aleatorio) });
+        tipo = "monumento"; extras = { slots: sortearTesouro(aleatorio) };
       } else if (sorteio < 0.70) {
-        criarEstruturaNatural(sala, "templo", celula.x, celula.y, { slots: sortearTesouro(aleatorio) });
+        tipo = "templo"; extras = { slots: sortearTesouro(aleatorio) };
       } else {
-        criarEstruturaNatural(sala, "mercador", celula.x, celula.y, { trocas: sortearTrocasDoMercador(aleatorio) });
+        tipo = "mercador"; extras = { trocas: sortearTrocasDoMercador(aleatorio) };
       }
+      // Na neve o bloco especial vira sempre uma árvore natalina (os sorteios acima continuam
+      // acontecendo para o resto do mundo ser igual ao de antes)
+      if (celula.bioma === "NEVE") { tipo = "arvore_natalina"; extras = { pegaram: [] }; }
+      criarEstruturaNatural(sala, tipo, celula.x, celula.y, extras);
     }
   }
 }
@@ -457,6 +474,7 @@ function tratarEntrar(ws, msg) {
       jogadores: new Map(),
       construcoes: new Map(),
       construcoesPorPosicao: new Map(),
+      decoracoes: new Map(), // "x,y" → [item, ...]: decorações de cada bloco (de qualquer jogador)
       proximoIdConstrucao: 1
     };
     gerarEstruturasNaturais(sala);
@@ -510,6 +528,7 @@ function tratarEntrar(ws, msg) {
     jogadores: [...sala.jogadores.values()].map(jogadorPublico),
     construcoes: obterConstrucoes(sala),
     alteracoes: listarAlteracoes(sala),
+    decoracoes: listarDecoracoes(sala),
     pontos: calcularPontos(sala)
   });
   if (blocoMudou) transmitir(sala, { tipo: "bloco_alterado", x: bloco.x, y: bloco.y, conteudo: "nada" }, id);
@@ -598,7 +617,8 @@ function tratarConstruir(ws, msg) {
 
   const tipo = msg.construcao;
   if (!Object.hasOwn(CONSTRUCOES, tipo) || tipo === "casa" || CONSTRUCOES[tipo].somenteNatural) {
-    return negar(ws, "Construção inválida.");
+    // Se o jogo mostra uma construção que o servidor não conhece, o servidor está rodando uma versão antiga
+    return negar(ws, `O servidor não conhece "${String(tipo).slice(0, 30)}": reinicie o servidor (npm start) depois de atualizar os arquivos.`);
   }
 
   const { x, y } = jogador;
@@ -730,6 +750,84 @@ function tratarPegarNatural(ws, msg) {
   enviar(ws, { tipo: "acao_ok", item: slot.item, qtd: slot.qtd });
 }
 
+/**
+ * { tipo: "pegar_presente" }: pega o presente da árvore natalina do bloco atual. Cada jogador
+ * pega só um; o item e a quantidade são sorteados aqui, e ficam registrados em `pegaram`.
+ */
+function tratarPegarPresente(ws) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const arvore = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
+  if (arvore?.tipo !== "arvore_natalina") return negar(ws, "Não há árvore natalina neste bloco.");
+  if (arvore.pegaram.includes(jogador.id)) return negar(ws, "Você já pegou o seu presente.");
+
+  arvore.pegaram.push(jogador.id);
+  transmitir(sala, { tipo: "natural_atualizado", id: arvore.id, pegaram: arvore.pegaram });
+  enviar(ws, { tipo: "acao_ok", ...sortearPresente() });
+}
+
+/* ===================== DECORAÇÕES (BAZAR) ===================== */
+
+/** Decorações da sala para o `entrou`: [{ x, y, itens }]. */
+function listarDecoracoes(sala) {
+  return [...sala.decoracoes].map(([posicao, itens]) => {
+    const [x, y] = posicao.split(",").map(Number);
+    return { x, y, itens };
+  });
+}
+
+/** Avisa todos da lista de decorações atual de um bloco. */
+function transmitirDecoracoes(sala, x, y) {
+  transmitir(sala, { tipo: "decoracao_atualizada", x, y, itens: sala.decoracoes.get(chavePosicao(x, y)) ?? [] });
+}
+
+/** Pontos da missão "Feliz Natal" (habilidade): decorar uma árvore natalina com um presente, uma vez por jogador. */
+const PONTOS_FELIZ_NATAL = 5;
+
+/** { tipo: "decorar", item }: coloca uma decoração no bloco do jogador. */
+function tratarDecorar(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+  if (typeof msg.item !== "string" || !Object.hasOwn(ITENS, msg.item) || !ITENS[msg.item].decoracao) {
+    return negar(ws, "Este item não é uma decoração.");
+  }
+  const posicao = chavePosicao(jogador.x, jogador.y);
+  const lista = sala.decoracoes.get(posicao) ?? [];
+  if (lista.length >= MAX_DECORACOES_POR_BLOCO) {
+    return negar(ws, `Este bloco já tem ${MAX_DECORACOES_POR_BLOCO} decorações.`);
+  }
+  lista.push(msg.item);
+  sala.decoracoes.set(posicao, lista);
+  transmitirDecoracoes(sala, jogador.x, jogador.y);
+
+  // Missão "Feliz Natal": presente numa árvore natalina (o cliente diz que a habilidade está liberada)
+  const naArvore = sala.construcoesPorPosicao.get(posicao)?.tipo === "arvore_natalina";
+  const missao = msg.missaoNatal === true && naArvore && msg.item === "presente" && !jogador.felizNatal;
+  if (missao) {
+    jogador.felizNatal = true;
+    jogador.pontosExtras += PONTOS_FELIZ_NATAL;
+    transmitirPontos(sala);
+  }
+  enviar(ws, { tipo: "acao_ok", item: msg.item, ...(missao && { felizNatal: true }) });
+}
+
+/** { tipo: "coletar_decoracao", indice, item }: pega uma decoração do bloco (a de outro jogador também). */
+function tratarColetarDecoracao(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const posicao = chavePosicao(jogador.x, jogador.y);
+  const lista = sala.decoracoes.get(posicao) ?? [];
+  if (!Number.isInteger(msg.indice) || lista[msg.indice] === undefined || lista[msg.indice] !== msg.item) {
+    return negar(ws, "Esta decoração não está mais aqui.");
+  }
+  const [item] = lista.splice(msg.indice, 1);
+  if (lista.length === 0) sala.decoracoes.delete(posicao);
+  transmitirDecoracoes(sala, jogador.x, jogador.y);
+  enviar(ws, { tipo: "acao_ok", item });
+}
+
 /* ===================== ARMAZÉM (USADO POR TODOS) ===================== */
 
 /** O armazém compartilhado do bloco atual do jogador (de qualquer dono), ou null. */
@@ -812,6 +910,137 @@ function tratarAterro(ws, msg) {
   transmitirPontos(sala);
 }
 
+/* ================================ SAQUEADORES ================================ */
+
+const ESPERA_ENTREGA_SAQUE_MS = 5000; // quanto o servidor espera o dono do alvo responder
+
+/** Retira do armazém (conteúdo no servidor) as unidades sorteadas. */
+function retirarUnidadesDoArmazem(construcao, itens) {
+  for (const [item, qtd] of Object.entries(itens)) {
+    let restante = qtd;
+    for (let i = construcao.slots.length - 1; i >= 0 && restante > 0; i--) {
+      const slot = construcao.slots[i];
+      if (slot.item !== item) continue;
+      const retirar = Math.min(slot.qtd, restante);
+      slot.qtd -= retirar;
+      restante -= retirar;
+      if (slot.qtd === 0) construcao.slots.splice(i, 1);
+    }
+  }
+}
+
+/**
+ * { tipo: "saque", acampamento, alvo, missao }: os saqueadores (ou os guerreiros, com missao "guerreiros")
+ * de um acampamento do jogador chegaram ao alvo.
+ * A chance de sucesso é sorteada AQUI, na hora do roubo. Se falhar, nada é roubado. Se der certo:
+ *   • armazém: o servidor sorteia e tira os itens;
+ *   • outras construções: o conteúdo está no cliente do dono, então o servidor pede a ele
+ *     ("saque_pedido") e repassa a resposta ("saque_entrega") a quem saqueou.
+ * O resultado volta como { tipo: "saque_resultado", acampamento, sucesso, itens }.
+ */
+function tratarSaque(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const responder = (sucesso, itens = {}) =>
+    enviar(ws, { tipo: "saque_resultado", acampamento: msg.acampamento, sucesso, itens });
+
+  const meuAcampamento = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.acampamento && c.tipo === "acampamento");
+  const alvo = obterConstrucoes(sala).find((c) => c.id === msg.alvo);
+  if (!meuAcampamento || !alvo || alvo.donoId === jogador.id) return responder(false);
+
+  if (msg.missao === "guerreiros") return tratarAtaque(sala, alvo, responder);
+
+  if (!podeSerSaqueada(alvo)) return responder(false);
+  if (Math.random() >= SAQUE.chanceSucesso) return responder(false);
+
+  if (CONSTRUCOES[alvo.tipo].compartilhado) {
+    const itens = sortearUnidadesDoSaque(alvo.slots, SAQUE.maxUnidades);
+    retirarUnidadesDoArmazem(alvo, itens);
+    transmitir(sala, { tipo: "armazem_atualizado", id: alvo.id, slots: alvo.slots });
+    return responder(true, itens);
+  }
+
+  const dono = sala.jogadores.get(alvo.donoId);
+  if (!dono) return responder(true);
+
+  sala.saquesPendentes ??= new Map();
+  const saqueId = sala.proximoIdSaque = (sala.proximoIdSaque ?? 0) + 1;
+  const temporizador = setTimeout(() => {
+    if (sala.saquesPendentes.delete(saqueId)) responder(true); // dono não respondeu: volta de mãos vazias
+  }, ESPERA_ENTREGA_SAQUE_MS);
+  sala.saquesPendentes.set(saqueId, { ws, donoId: alvo.donoId, acampamento: msg.acampamento, temporizador });
+
+  enviar(dono.ws, { tipo: "saque_pedido", saqueId, construcao: alvo.id, max: SAQUE.maxUnidades });
+}
+
+/**
+ * Ataque dos guerreiros: com 40% de chance (sorteada agora), a construção é destruída. Os itens
+ * dela se perdem e o dono deixa de ganhar os pontos dela. Casas, blocos naturais e construções
+ * em bioma de oceano não podem ser atacados.
+ */
+function tratarAtaque(sala, alvo, responder) {
+  if (!podeSerAtacada(alvo, sala.matriz[alvo.y][alvo.x].bioma)) return responder(false);
+  if (Math.random() >= GUERREIROS.chanceSucesso) return responder(false);
+
+  removerConstrucao(sala, alvo);
+  transmitir(sala, { tipo: "construcao_removida", id: alvo.id, x: alvo.x, y: alvo.y, donoId: alvo.donoId, guerreiros: true });
+  transmitirPontos(sala);
+  responder(true);
+}
+
+/**
+ * { tipo: "explorar", acampamento, x, y }: os exploradores chegaram a um bloco perto do acampamento.
+ * Se houver pedra, árvore ou animais que dê para coletar (e nenhuma construção), o objeto é removido
+ * do mapa para todos e o cliente recebe o que havia ali para sortear o ganho.
+ */
+function tratarExplorar(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const camp = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.acampamento && c.tipo === "acampamento");
+  if (!camp || !Number.isInteger(msg.x) || !Number.isInteger(msg.y)) return;
+
+  const { x, y } = msg;
+  const dx = x - camp.x;
+  const dy = y - camp.y;
+  const alcance = Math.max(...EXPLORADORES.areas);
+  const naJanela = dx >= -Math.floor((alcance - 1) / 2) && dx <= Math.ceil((alcance - 1) / 2) &&
+                   dy >= -Math.floor((alcance - 1) / 2) && dy <= Math.ceil((alcance - 1) / 2);
+
+  let conteudo = null;
+  const celula = sala.matriz[y]?.[x];
+  if (naJanela && celula && !sala.construcoesPorPosicao.has(chavePosicao(x, y)) && explorarPossivel(celula.conteudo, celula.bioma)) {
+    conteudo = celula.conteudo;
+    limparConteudo(sala, x, y);
+    transmitir(sala, { tipo: "bloco_alterado", x, y, conteudo: "nada" });
+  }
+  enviar(ws, { tipo: "explorar_resultado", acampamento: camp.id, x, y, conteudo });
+}
+
+/** { tipo: "saque_entrega", saqueId, itens }: o dono do alvo diz o que os saqueadores levaram. */
+function tratarSaqueEntrega(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const pendente = sala.saquesPendentes?.get(msg.saqueId);
+  if (!pendente || pendente.donoId !== jogador.id) return;
+  sala.saquesPendentes.delete(msg.saqueId);
+  clearTimeout(pendente.temporizador);
+
+  // Confere o formato: só itens que existem e no máximo `maxUnidades` no total
+  const itens = {};
+  let total = 0;
+  for (const [item, qtd] of Object.entries(msg.itens ?? {})) {
+    if (!Object.hasOwn(ITENS, item) || !Number.isInteger(qtd) || qtd < 1) continue;
+    const aceito = Math.min(qtd, SAQUE.maxUnidades - total);
+    if (aceito <= 0) break;
+    itens[item] = aceito;
+    total += aceito;
+  }
+  enviar(pendente.ws, { tipo: "saque_resultado", acampamento: pendente.acampamento, sucesso: true, itens });
+}
+
 /**
  * Troca com o mercador do bloco atual. O servidor controla quantas vezes cada troca ainda
  * pode ser feita (valem para todos os jogadores juntos) e informa o que foi trocado.
@@ -859,7 +1088,13 @@ wss.on("connection", (ws) => {
       case "sapato": tratarSapato(ws, msg); break;
       case "pegar_natural": tratarPegarNatural(ws, msg); break;
       case "trocar": tratarTrocar(ws, msg); break;
+      case "pegar_presente": tratarPegarPresente(ws); break;
+      case "decorar": tratarDecorar(ws, msg); break;
+      case "coletar_decoracao": tratarColetarDecoracao(ws, msg); break;
       case "aterro": tratarAterro(ws, msg); break;
+      case "saque": tratarSaque(ws, msg); break;
+      case "saque_entrega": tratarSaqueEntrega(ws, msg); break;
+      case "explorar": tratarExplorar(ws, msg); break;
       case "guardar": tratarGuardar(ws, msg); break;
       case "retirar": tratarRetirar(ws, msg); break;
       case "destruir": tratarDestruir(ws); break;

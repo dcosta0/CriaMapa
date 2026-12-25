@@ -33,6 +33,7 @@ import {
 } from "./inventario.js";
 import { criarRefinaria, obterRefinaria, removerRefinaria, refinariaVazia } from "./refinaria.js";
 import { registrarConstrucao, registrarMelhoria, receitaLiberada } from "./habilidades.js";
+import { saqueEmAndamento } from "./saque.js";
 import { mostrarToast } from "./ui.js";
 
 /* ================================ 1. MATERIAIS ================================ */
@@ -184,6 +185,25 @@ export function fabricar(id) {
   mostrarToast(`🔨 ${ITENS[receita.item].nome} fabricado!`);
 }
 
+/** Motivo pelo qual NÃO dá para criar o serviço com esta opção de custo (ou null se dá). */
+export function motivoBloqueioServico(custo, bloco) {
+  const falta = calcularFalta(custo, bloco);
+  if (falta.length) return `Faltam: ${formatarFalta(falta)}`;
+  if (!inventarioJogador.cabe("servico", 1)) return "Inventário cheio.";
+  return null;
+}
+
+/** Cria 1 serviço no acampamento, pagando o custo da opção escolhida (só no cliente). */
+export function criarServico(custo) {
+  const bloco = obterBlocoAtual();
+  const motivo = motivoBloqueioServico(custo, bloco);
+  if (motivo) return mostrarToast(`🔒 ${motivo}`);
+
+  pagar(custo, bloco);
+  inventarioJogador.adicionar("servico", 1);
+  mostrarToast(`${ITENS.servico.icone} Serviço criado!`);
+}
+
 /* ================================= 4. COLOCAR ================================= */
 
 /**
@@ -270,6 +290,7 @@ export function motivoBloqueioDestruir(bloco) {
   if (!def.destruivel) return "Esta construção não pode ser destruída.";
 
   if (construcao.slots?.length) return "Esvazie o armazém antes de destruir.";
+  if (saqueEmAndamento(construcao.id)) return "Os saqueadores ainda estão em missão.";
   const armazenamento = obterArmazenamento(construcao.id);
   if (armazenamento && !armazenamento.estaVazio()) return "Esvazie o armazenamento antes de destruir.";
   const refinaria = obterRefinaria(construcao.id);

@@ -15,7 +15,7 @@
  */
 
 import {
-  TAMANHO_VISIVEL, CENTRO_VISIVEL, COR_LIMITE, BIOMAS, CONTEUDOS, CONSTRUCOES
+  TAMANHO_VISIVEL, CENTRO_VISIVEL, COR_LIMITE, BIOMAS, CONTEUDOS, CONSTRUCOES, ITENS
 } from "./config.js";
 import { gerarMundo } from "./mundo.js";
 import { motivoBloqueioDeMovimento, motivoNaoPodeColocar, temOceanoPerto } from "./regras.js";
@@ -47,7 +47,8 @@ function estadoInicial() {
     pontos: new Map(),                // id do jogador → pontos (valor das construções dele)
     fimEm: 0,                         // instante (ms, relógio local) em que a partida acaba
     construcoes: new Map(),           // donoId → [construção, ...]  (lista de cada jogador)
-    construcoesPorPosicao: new Map()  // "x,y" → construção          (consulta rápida por bloco)
+    construcoesPorPosicao: new Map(), // "x,y" → construção          (consulta rápida por bloco)
+    decoracoes: new Map()             // "x,y" → [item, ...]          (decorações do bloco, de qualquer jogador)
   };
 }
 
@@ -58,7 +59,7 @@ let estado = estadoInicial();
 /** Começa a partida com os dados enviados pelo servidor (gera o mundo localmente). */
 export function iniciarJogo({
   seed, tamanho, meuId, hostId, jogadores,
-  construcoes = [], alteracoes = [], pontos = {}, restanteMs = 0
+  construcoes = [], alteracoes = [], decoracoes = [], pontos = {}, restanteMs = 0
 }) {
   estado = {
     ...estadoInicial(),
@@ -73,6 +74,7 @@ export function iniciarJogo({
   };
   alteracoes.forEach((a) => { estado.matriz[a.y][a.x].conteudo = a.conteudo; });
   construcoes.forEach(guardarConstrucao);
+  decoracoes.forEach((d) => estado.decoracoes.set(chave(d.x, d.y), [...d.itens]));
   guardarPontos(pontos);
 
   iniciarRelogio();
@@ -172,6 +174,18 @@ export function alterarConteudo(x, y, conteudo) {
   renderizarGrade();
 }
 
+/** As decorações de um bloco mudaram (lista completa vinda do servidor). */
+export function atualizarDecoracoes(x, y, itens) {
+  if (itens.length) estado.decoracoes.set(chave(x, y), [...itens]);
+  else estado.decoracoes.delete(chave(x, y));
+  renderizarGrade();
+}
+
+/** Decorações do bloco (x, y), em ordem. */
+export function obterDecoracoes(x, y) {
+  return estado.decoracoes.get(chave(x, y)) ?? [];
+}
+
 /* ============================== 4. CONSTRUÇÕES ============================== */
 
 /** Guarda a construção na lista do dono e no índice por posição (sem redesenhar). */
@@ -223,6 +237,15 @@ export function obterConstrucoes(donoId = null) {
 
 export function obterConstrucaoPorId(id) {
   return obterConstrucoes().find((c) => c.id === id) ?? null;
+}
+
+export function obterCelula(x, y) {
+  return estado.matriz?.[y]?.[x] ?? null;
+}
+
+/** Lado do mapa (em blocos). */
+export function obterTamanhoMapa() {
+  return estado.tamanho;
 }
 
 export function obterConstrucaoNaPosicao(x, y) {
@@ -355,7 +378,7 @@ function criarIconeDoBloco(celula) {
 }
 
 /** Cria o elemento de um bloco da grade visível. (vx, vy) = posição na grade; (mx, my) = no mapa. */
-function criarBloco(vx, vy, mx, my, outrosPorPosicao) {
+function criarBloco(vx, vy, mx, my, outrosPorPosicao, saqueadoresPorPosicao) {
   const bloco = document.createElement("div");
   bloco.classList.add("bloco");
 
@@ -387,6 +410,26 @@ function criarBloco(vx, vy, mx, my, outrosPorPosicao) {
     bloco.appendChild(caixa);
   }
 
+  // Decorações (bazar): emojis pequenos no canto inferior esquerdo, visíveis para todos
+  const decoracoes = dentroDoLimite ? estado.decoracoes.get(chave(mx, my)) : null;
+  if (decoracoes?.length) {
+    const elDecoracoes = document.createElement("span");
+    elDecoracoes.classList.add("decoracoes");
+    elDecoracoes.textContent = decoracoes.map((item) => ITENS[item]?.icone ?? "").join("");
+    elDecoracoes.setAttribute("aria-label", "Decorações");
+    bloco.appendChild(elDecoracoes);
+  }
+
+  // Saqueadores em missão (animação; ver saque.js)
+  const saqueadores = saqueadoresPorPosicao.get(chave(mx, my));
+  if (saqueadores) {
+    const elSaqueadores = document.createElement("span");
+    elSaqueadores.classList.add("saqueadores");
+    elSaqueadores.textContent = saqueadores.icone;
+    elSaqueadores.setAttribute("aria-label", "Saqueadores");
+    bloco.appendChild(elSaqueadores);
+  }
+
   // O meu bonequinho fica sempre no centro da grade
   if (vx === CENTRO_VISIVEL && vy === CENTRO_VISIVEL) {
     const bonequinho = document.createElement("span");
@@ -397,6 +440,13 @@ function criarBloco(vx, vy, mx, my, outrosPorPosicao) {
   }
 
   return bloco;
+}
+
+/** Quem fornece os saqueadores a desenhar: () => [{ x, y, carregando }] (definido por saque.js). */
+let provedorDeSaqueadores = () => [];
+
+export function definirProvedorDeSaqueadores(funcao) {
+  provedorDeSaqueadores = funcao;
 }
 
 /** Redesenha a grade 5×5 centrada no meu jogador e atualiza as informações de status. */
@@ -429,6 +479,7 @@ export function renderizarGrade() {
   elInfoPontos.textContent = `⭐ Pontos: ${obterPontos(estado.meuId)}`;
 
   const outrosPorPosicao = agruparOutrosPorPosicao();
+  const saqueadoresPorPosicao = new Map(provedorDeSaqueadores().map((s) => [chave(s.x, s.y), s]));
   const blocos = [];
 
   for (let vy = 0; vy < TAMANHO_VISIVEL; vy++) {
@@ -436,7 +487,7 @@ export function renderizarGrade() {
       // Coordenada no mapa para que o meu jogador fique no centro (2, 2) da grade
       const mx = eu.x + (vx - CENTRO_VISIVEL);
       const my = eu.y + (vy - CENTRO_VISIVEL);
-      blocos.push(criarBloco(vx, vy, mx, my, outrosPorPosicao));
+      blocos.push(criarBloco(vx, vy, mx, my, outrosPorPosicao, saqueadoresPorPosicao));
     }
   }
 

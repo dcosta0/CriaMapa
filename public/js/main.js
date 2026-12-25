@@ -27,6 +27,7 @@ import * as acoes from "./acoes.js";
 import * as habilidades from "./habilidades.js";
 import * as producao from "./producao.js";
 import * as refinaria from "./refinaria.js";
+import * as saque from "./saque.js";
 import * as ui from "./ui.js";
 
 /* ============================== 1. INICIALIZAÇÃO ============================== */
@@ -51,9 +52,16 @@ construcoes.inicializarConstrucoes({
   aoAtualizar: atualizarPaineisDoBloco
 });
 
+// Saqueadores do acampamento (animação, roubo e entrega)
+saque.inicializarSaque({
+  enviar: (mensagem) => rede.enviar(mensagem),
+  aoAtualizar: atualizarPaineisDoBloco
+});
+
 // Qualquer mudança de inventário ou missão concluída pode liberar/bloquear ações
 inventario.ouvirMudancas(() => {
   sincronizarSapato();
+  atualizarBussola();
   atualizarPaineisDoBloco();
 });
 habilidades.ouvirConclusaoDeMissoes(atualizarPaineisDoBloco);
@@ -118,6 +126,8 @@ function sairDaPartida() {
 /** Limpa o jogo e mostra de novo o formulário de entrada. */
 function voltarAoLobby(mensagem, tipo) {
   acoes.reiniciarPesca();
+  acoes.cancelarModoSaque();
+  saque.reiniciarSaques();
   producao.pararProducao();
   jogo.encerrarJogo();
   construcoes.reiniciarPendencias();
@@ -180,6 +190,12 @@ function tratarMensagem(msg) {
       break;
 
     case "construcao_removida":
+      if (msg.guerreiros && msg.donoId === jogo.obterMeuId()) { // guerreiros destruíram uma construção MINHA
+        const destruida = jogo.obterConstrucaoPorId(msg.id);
+        inventario.removerArmazenamento(msg.id);
+        refinaria.removerRefinaria(msg.id);
+        ui.mostrarToast(`🤺 Guerreiros destruíram sua ${destruida ? CONSTRUCOES[destruida.tipo].nome : "construção"}!`);
+      }
       jogo.removerConstrucao(msg.id);
       atualizarPaineisDoBloco();
       break;
@@ -190,7 +206,7 @@ function tratarMensagem(msg) {
       break;
 
     case "natural_atualizado":
-      jogo.atualizarNatural(msg.id, { ...(msg.slots && { slots: msg.slots }), ...(msg.trocas && { trocas: msg.trocas }) });
+      jogo.atualizarNatural(msg.id, { ...(msg.slots && { slots: msg.slots }), ...(msg.trocas && { trocas: msg.trocas }), ...(msg.pegaram && { pegaram: msg.pegaram }) });
       atualizarPaineisDoBloco();
       break;
 
@@ -199,9 +215,26 @@ function tratarMensagem(msg) {
       atualizarPaineisDoBloco();
       break;
 
+    case "decoracao_atualizada":
+      jogo.atualizarDecoracoes(msg.x, msg.y, msg.itens);
+      atualizarPaineisDoBloco();
+      break;
+
     case "bloco_alterado":
       jogo.alterarConteudo(msg.x, msg.y, msg.conteudo);
       atualizarPaineisDoBloco();
+      break;
+
+    case "saque_pedido": // alguém saqueou uma construção minha
+      saque.atenderPedido(msg);
+      break;
+
+    case "explorar_resultado": // o que meus exploradores acharam num bloco
+      saque.receberExploracao(msg);
+      break;
+
+    case "saque_resultado": // resultado dos MEUS saqueadores/guerreiros
+      saque.receberResultado(msg);
       break;
 
     case "fim_de_jogo":
@@ -235,6 +268,8 @@ function tratarMensagem(msg) {
 function aoEntrarNaSala(msg) {
   sapatoEnviado = false; // a conexão nova começa sem sapato
   acoes.reiniciarPesca();
+  acoes.cancelarModoSaque();
+  saque.reiniciarSaques();
   jogo.iniciarJogo(msg);
   construcoes.reiniciarPendencias();
   inventario.limparInventarios();
@@ -253,6 +288,16 @@ function aoEntrarNaSala(msg) {
   });
   atualizarListaDeJogadores();
   aoMeuBlocoMudar(false);
+  atualizarBussola();
+}
+
+/** Bússola: com ela no inventário, o topo do mapa sempre mostra a coordenada da minha casa. */
+function atualizarBussola() {
+  const elBussola = document.getElementById("infoBussola");
+  const casa = jogo.estaAtivo() ? jogo.obterMinhaCasa() : null;
+  const temBussola = !!casa && inventario.inventarioJogador.contar("bussola") > 0;
+  elBussola.hidden = !temBussola;
+  if (temBussola) elBussola.textContent = `🧭 Casa: ${casa.x}, ${casa.y}`;
 }
 
 function atualizarListaDeJogadores() {
@@ -278,6 +323,8 @@ function aoMeuBlocoMudar(contarPasso) {
     habilidades.registrarVisita(bloco.bioma);
   }
 
+  if (bloco.conteudo === "animais") habilidades.registrarBlocoComAnimais(bloco.x, bloco.y);
+
   atualizarPaineisDoBloco();
   jogo.renderizarGrade();
 }
@@ -288,12 +335,18 @@ const MOVIMENTOS = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
   ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0]
+  ArrowRight: [1, 0],
+  // W A S D (pelo código da tecla, funciona em qualquer layout/caps lock)
+  KeyW: [0, -1],
+  KeyS: [0, 1],
+  KeyA: [-1, 0],
+  KeyD: [1, 0]
 };
 
-/** Setas do teclado pedem ao servidor para andar 1 bloco. */
+/** Setas ou WASD pedem ao servidor para andar 1 bloco. */
 function tratarTecla(evento) {
-  const movimento = MOVIMENTOS[evento.key];
+  if (evento.ctrlKey || evento.metaKey || evento.altKey) return;
+  const movimento = MOVIMENTOS[evento.code] ?? MOVIMENTOS[evento.key];
   if (!movimento || !jogo.estaAtivo()) return;
 
   // Não rouba as setas de campos de texto/número

@@ -15,17 +15,23 @@
  *   1. Callback  2. Coleta  3. Botões e seções  4. Painel completo
  */
 
-import { ITENS, CONSTRUCOES, RECEITAS_ITENS, BIOMAS, ACOES_COLETA, PESCA_OCEANO } from "./config.js";
+import {
+  ITENS, CONSTRUCOES, RECEITAS_ITENS, BIOMAS, ACOES_COLETA, PESCA_OCEANO, SAQUE, GUERREIROS, EXPLORADORES,
+  RECEITAS_BAZAR, MAX_DECORACOES_POR_BLOCO, MAX_POR_SLOT
+} from "./config.js";
 import { acaoCombinaComBloco, sortearRaro, chanceDeDestruir } from "./regras.js";
 import { sortearInteiro } from "./util.js";
 import { inventarioJogador } from "./inventario.js";
-import { obterBlocoAtual, obterMeuId, descreverNesteBloco, avaliarColocacao, temOceanoPertoDeMim } from "./jogo.js";
-import { receitaLiberada } from "./habilidades.js";
+import {
+  obterBlocoAtual, obterMeuId, obterDecoracoes, descreverNesteBloco, avaliarColocacao, temOceanoPertoDeMim, obterConstrucaoPorId
+} from "./jogo.js";
+import { receitaLiberada, missaoNatalDisponivel, registrarArvoreDecorada } from "./habilidades.js";
 import {
   estaAguardando, formatarItens, melhorar, destruir, fabricar, colocar, solicitarAoServidor,
-  receitaDisponivel, receitasDoNivelDaCasa,
+  receitaDisponivel, receitasDoNivelDaCasa, criarServico, motivoBloqueioServico,
   motivoBloqueioColocar, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar
 } from "./construcoes.js";
+import { alvosPossiveis, distanciaAte, iniciarMissao, saqueEmAndamento, descreverMissao, MISSOES } from "./saque.js";
 import { mostrarToast } from "./ui.js";
 
 const elContexto = document.getElementById("acoesContexto");
@@ -187,7 +193,7 @@ function criarBotaoDeColeta(acao, aguardando, bioma) {
 let atalhosDoBloco = [];
 const elAtalhos = document.getElementById("atalhos");
 
-function renderizarAtalhos() {
+function renderizarAtalhos(jogoAtivo) {
   const botoes = atalhosDoBloco.map(({ icone, nome, motivo, aoClicar }) => {
     const botao = document.createElement("button");
     botao.type = "button";
@@ -201,6 +207,17 @@ function renderizarAtalhos() {
     botao.addEventListener("click", () => (motivo ? mostrarToast(`🔒 ${motivo}`) : aoClicar()));
     return botao;
   });
+
+  // Sem ações: um atalho vazio que não faz nada mantém a barra do mesmo tamanho (o layout não fica pulando)
+  if (botoes.length === 0 && jogoAtivo) {
+    const vazio = document.createElement("button");
+    vazio.type = "button";
+    vazio.classList.add("atalho", "vazio");
+    vazio.setAttribute("aria-hidden", "true");
+    vazio.tabIndex = -1;
+    botoes.push(vazio);
+  }
+
   elAtalhos.replaceChildren(...botoes);
   elAtalhos.hidden = botoes.length === 0;
 }
@@ -390,6 +407,116 @@ function criarSecaoDeTesouro(construcao, aguardando) {
     : criarNota(`${def.nome} antigo: já foi saqueado.`);
 }
 
+/** Árvore natalina: cada jogador pega UM presente (item aleatório, 1 a 5 unidades). */
+function criarSecaoDaArvoreNatalina(construcao, aguardando) {
+  if (construcao.pegaram?.includes(obterMeuId())) return criarNota("🎄 Árvore natalina: você já pegou o seu presente.");
+
+  const botao = criarBotao({
+    icone: "🎁", nome: "Pegar presente",
+    descricao: "Um item aleatório, de 1 a 5 unidades.",
+    detalhe: "Cada jogador pode pegar um presente por árvore.",
+    motivo: aguardando
+      ? "Aguardando o servidor…"
+      : inventarioJogador.slots.length >= inventarioJogador.capacidade ? "Libere um espaço no inventário." : null,
+    aoClicar: () => solicitarAoServidor({ tipo: "pegar_presente" }, (resp) => {
+      inventarioJogador.adicionar(resp.item, resp.qtd);
+      mostrarToast(`🎁 Você ganhou ${resp.qtd} ${ITENS[resp.item].icone} ${ITENS[resp.item].nome}!`);
+    })
+  });
+  return criarSecao("🎄 Árvore natalina", [botao]);
+}
+
+/* ============================ BAZAR E DECORAÇÕES ============================ */
+
+/** Motivo de uma receita do bazar não poder ser fabricada agora (ou null). O material sai só do inventário. */
+function motivoBloqueioBazar(id, aguardando) {
+  const receita = RECEITAS_BAZAR[id];
+  if (aguardando) return "Aguardando o servidor…";
+  if (receita.unico && inventarioJogador.contar(receita.item) > 0) return "Você já possui este item.";
+  const falta = faltaNoInventario(receita.custo);
+  if (falta) return falta;
+  // Depois de pagar o custo, o item novo precisa caber (o custo pode liberar espaço)
+  const copia = inventarioJogador.slots.map((s) => ({ ...s }));
+  const sobra = Object.entries(receita.custo).every(([item, qtd]) => {
+    let resto = qtd;
+    for (let i = copia.length - 1; i >= 0 && resto > 0; i--) {
+      if (copia[i].item !== item) continue;
+      const tira = Math.min(copia[i].qtd, resto);
+      copia[i].qtd -= tira;
+      resto -= tira;
+    }
+    return resto === 0;
+  });
+  const ocupados = copia.filter((s) => s.qtd > 0).length;
+  const temPilha = copia.some((s) => s.item === receita.item && s.qtd > 0 && s.qtd < MAX_POR_SLOT);
+  if (sobra && !temPilha && ocupados >= inventarioJogador.capacidade) return "Libere um espaço no inventário.";
+  return null;
+}
+
+/** Fabrica 1 item do bazar pagando o custo com o inventário. */
+function fabricarNoBazar(id) {
+  const receita = RECEITAS_BAZAR[id];
+  if (motivoBloqueioBazar(id, false)) return;
+  pagarMissao(receita.custo);
+  inventarioJogador.adicionar(receita.item, 1);
+  mostrarToast(`🔨 ${ITENS[receita.item].nome} fabricado!`);
+}
+
+/** Ações do bazar do jogador: fabricar decorações e itens úteis. */
+function criarSecaoDoBazar(aguardando) {
+  const botoes = Object.entries(RECEITAS_BAZAR).map(([id, receita]) => {
+    const item = ITENS[receita.item];
+    return criarBotao({
+      icone: item.icone, nome: `Fabricar ${item.nome}`,
+      descricao: receita.descricao,
+      detalhe: `${receita.tipo === "decoracao" ? "Decoração" : "Item útil"} · Custo: ${formatarItens(receita.custo)}`,
+      motivo: motivoBloqueioBazar(id, aguardando),
+      aoClicar: () => fabricarNoBazar(id)
+    });
+  });
+  return criarSecao("🏪 Bazar", botoes);
+}
+
+/** Decorações em qualquer bloco: colocar as do inventário e coletar as que já estão no bloco. */
+function criarSecoesDeDecoracao(bloco, aguardando) {
+  const secoes = [];
+  const naBloco = obterDecoracoes(bloco.x, bloco.y);
+
+  const doInventario = [...new Set(inventarioJogador.slots.map((s) => s.item))].filter((item) => ITENS[item].decoracao);
+  if (doInventario.length) {
+    secoes.push(criarSecao("Decorar", doInventario.map((item) => criarBotao({
+      icone: ITENS[item].icone, iconeAtalho: `📍${ITENS[item].icone}`,
+      nome: `Decorar com ${ITENS[item].nome}`,
+      descricao: "Aparece no canto do bloco para todos os jogadores. Só enfeita.",
+      detalhe: `Usa 1 ${ITENS[item].icone} ${ITENS[item].nome} do inventário · ${naBloco.length}/${MAX_DECORACOES_POR_BLOCO} neste bloco`,
+      motivo: aguardando ? "Aguardando o servidor…"
+        : naBloco.length >= MAX_DECORACOES_POR_BLOCO ? `Este bloco já tem ${MAX_DECORACOES_POR_BLOCO} decorações.` : null,
+      aoClicar: () => {
+        const natal = bloco.construcao?.tipo === "arvore_natalina" && item === "presente" && missaoNatalDisponivel();
+        solicitarAoServidor({ tipo: "decorar", item, ...(natal && { missaoNatal: true }) }, (resp) => {
+          inventarioJogador.remover(item, 1);
+          if (resp.felizNatal) registrarArvoreDecorada(); // conclui "Feliz Natal" (+5 pontos pagos pelo servidor)
+        });
+      }
+    }))));
+  }
+
+  if (naBloco.length) {
+    secoes.push(criarSecao("Decorações neste bloco", naBloco.map((item, indice) => criarBotao({
+      icone: ITENS[item].icone, iconeAtalho: `🧺${ITENS[item].icone}`,
+      nome: `Coletar ${ITENS[item].nome}`,
+      descricao: "Qualquer jogador pode coletar as decorações do bloco, mesmo as dos outros.",
+      detalhe: "Volta para o seu inventário",
+      motivo: aguardando ? "Aguardando o servidor…"
+        : !inventarioJogador.cabe(item, 1) ? "Libere um espaço no inventário." : null,
+      aoClicar: () => solicitarAoServidor({ tipo: "coletar_decoracao", indice, item }, () => {
+        inventarioJogador.adicionar(item, 1);
+      })
+    }))));
+  }
+  return secoes;
+}
+
 /** Botões de melhorar (e destruir, se permitido) a construção própria do bloco. */
 function criarBotoesDeEstrutura(bloco, aguardando) {
   const construcao = bloco.construcao;
@@ -420,6 +547,128 @@ function criarBotoesDeEstrutura(bloco, aguardando) {
   return botoes;
 }
 
+/* ======================= ACAMPAMENTO E SUAS MISSÕES ======================= */
+
+/** Menu de alvos aberto: { acampamento: id, tipo: "saqueadores" | "guerreiros" } (null = menu normal). */
+let menuDeAlvos = null;
+
+/** Fecha o menu de alvos (ao sair da partida). */
+export function cancelarModoSaque() {
+  menuDeAlvos = null;
+}
+
+/** O que falta no inventário do jogador para pagar `custo` (texto) ou null se dá para pagar. */
+function faltaNoInventario(custo) {
+  const falta = Object.entries(custo)
+    .map(([item, qtd]) => ({ item, qtd: qtd - inventarioJogador.contar(item) }))
+    .filter((f) => f.qtd > 0);
+  if (falta.length === 0) return null;
+  return `Faltam: ${falta.map((f) => `${f.qtd} ${ITENS[f.item].icone} ${ITENS[f.item].nome}`).join(", ")}`;
+}
+
+/** Cobra o custo de uma missão do inventário do jogador. */
+function pagarMissao(custo) {
+  for (const [item, qtd] of Object.entries(custo)) inventarioJogador.remover(item, qtd);
+}
+
+/** Motivo de uma missão não poder sair agora (ou null). */
+function motivoDaMissao(tipo, acampamento, aguardando) {
+  if (aguardando) return "Aguardando o servidor…";
+  if (saqueEmAndamento(acampamento.id)) return "Os bonecos do acampamento ainda estão em missão.";
+  return faltaNoInventario(MISSOES[tipo].custo);
+}
+
+/** Ações do acampamento do jogador: criar serviço (2 opções) e as 3 missões. */
+function criarSecoesDoAcampamento(acampamento, bloco, aguardando) {
+  const def = CONSTRUCOES.acampamento;
+  const servico = ITENS.servico;
+
+  const opcoes = def.acampamento.servicos.map(({ custo }) => {
+    const primeiro = ITENS[Object.keys(custo)[0]];
+    return criarBotao({
+      icone: servico.icone, iconeAtalho: `${primeiro.icone}→${servico.icone}`,
+      nome: `Criar serviço (${formatarItens(custo)})`,
+      descricao: "Serviços pagam as missões do acampamento.",
+      detalhe: `Custo: ${formatarItens(custo)} · rende 1 ${servico.icone} ${servico.nome}`,
+      motivo: aguardando ? "Aguardando o servidor…" : motivoBloqueioServico(custo, bloco),
+      aoClicar: () => criarServico(custo)
+    });
+  });
+
+  const abrirMenu = (tipo) => () => { menuDeAlvos = { acampamento: acampamento.id, tipo }; atualizarAcoes(); };
+
+  const saqueadores = criarBotao({
+    icone: MISSOES.saqueadores.icone, nome: "Saqueadores",
+    descricao: "Envie saqueadores para roubar itens de construções de outros jogadores.",
+    detalhe: `Custo: ${formatarItens(SAQUE.custo)} · ${Math.round(SAQUE.chanceSucesso * 100)}% de sucesso · até ${SAQUE.maxUnidades} itens aleatórios`,
+    motivo: motivoDaMissao("saqueadores", acampamento, aguardando),
+    aoClicar: abrirMenu("saqueadores")
+  });
+
+  const guerreiros = criarBotao({
+    icone: MISSOES.guerreiros.icone, nome: "Guerreiros",
+    descricao: "Envie guerreiros para destruir uma construção de outro jogador (os itens dela se perdem).",
+    detalhe: `Custo: ${formatarItens(GUERREIROS.custo)} · ${Math.round(GUERREIROS.chanceSucesso * 100)}% de sucesso`,
+    motivo: motivoDaMissao("guerreiros", acampamento, aguardando),
+    aoClicar: abrirMenu("guerreiros")
+  });
+
+  const exploradores = criarBotao({
+    icone: MISSOES.exploradores.icone, nome: "Exploradores",
+    descricao: "Eles percorrem os arredores do acampamento (3x3 até 6x6), coletam e removem pedras, árvores e animais.",
+    detalhe: `Custo: ${formatarItens(EXPLORADORES.custo)} · voltam ao juntar ${EXPLORADORES.limiteUnidades} itens`,
+    motivo: motivoDaMissao("exploradores", acampamento, aguardando),
+    aoClicar: () => {
+      pagarMissao(EXPLORADORES.custo);
+      iniciarMissao("exploradores", acampamento);
+      mostrarToast(`${MISSOES.exploradores.icone} Os exploradores partiram!`);
+    }
+  });
+
+  const secoes = [criarSecao("Serviço", opcoes), criarSecao("Missões", [saqueadores, guerreiros, exploradores])];
+  const andamento = descreverMissao(acampamento.id);
+  if (andamento) secoes.push(criarNota(andamento));
+  return secoes;
+}
+
+/** Menu de alvos: só "Cancelar" e uma ação para cada construção que a missão pode atingir. */
+function criarSecaoDeAlvos(acampamento, tipo, aguardando) {
+  const { nome, icone, custo } = MISSOES[tipo];
+  const verbo = tipo === "guerreiros" ? "Atacar" : "Saquear";
+
+  const cancelar = criarBotao({
+    icone: "✖️", nome: "Cancelar", descricao: "Volta às ações do acampamento.", detalhe: "Nada é gasto.",
+    motivo: null,
+    aoClicar: () => { menuDeAlvos = null; atualizarAcoes(); }
+  });
+
+  const alvos = alvosPossiveis(tipo).map((alvo) => {
+    const def = CONSTRUCOES[alvo.tipo];
+    const distancia = distanciaAte(acampamento, alvo);
+    return criarBotao({
+      icone: def.icone, iconeAtalho: `${icone}${def.icone}`, nome: `${verbo} ${def.nome} de ${alvo.donoNome}`,
+      descricao: `Bloco (${alvo.x}, ${alvo.y}) · ${distancia} ${distancia === 1 ? "bloco" : "blocos"} de distância`,
+      detalhe: `Custa ${formatarItens(custo)} · ida e volta: ${distancia * 2 * SAQUE.segPorBloco}s`,
+      motivo: aguardando ? "Aguardando o servidor…" : faltaNoInventario(custo),
+      aoClicar: () => {
+        menuDeAlvos = null;
+        if (!obterConstrucaoPorId(alvo.id)) { mostrarToast("⚠️ Esta construção não existe mais."); return atualizarAcoes(); }
+        pagarMissao(custo);
+        iniciarMissao(tipo, acampamento, alvo);
+        mostrarToast(`${icone} ${nome} partiram!`);
+      }
+    });
+  });
+
+  const elementos = [criarSecao(`${nome} — escolha o alvo`, [cancelar, ...alvos])];
+  if (alvos.length === 0) {
+    elementos.push(criarNota(tipo === "guerreiros"
+      ? "Nenhum alvo: não há construções de outros jogadores que possam ser destruídas."
+      : "Nenhum alvo: não há construções de outros jogadores com itens para saquear."));
+  }
+  return elementos;
+}
+
 /* ============================= 4. PAINEL COMPLETO ============================= */
 
 /** Redesenha o painel de ações para o bloco onde o jogador está agora. */
@@ -429,7 +678,7 @@ export function atualizarAcoes() {
   atalhosDoBloco = [];
 
   if (!bloco) {
-    renderizarAtalhos();
+    renderizarAtalhos(false);
     elContexto.textContent = "Entre em uma sala para ver as ações do bloco.";
     elLog.textContent = "";
     return;
@@ -444,15 +693,29 @@ export function atualizarAcoes() {
   const ehMinha = construcao?.donoId === obterMeuId();
   const elementos = [];
 
+  // Menu de alvos aberto: mostra só ele (cancelar + alvos)
+  if (menuDeAlvos !== null && construcao?.id !== menuDeAlvos.acampamento) menuDeAlvos = null;
+  if (menuDeAlvos !== null) {
+    elLista.append(...criarSecaoDeAlvos(construcao, menuDeAlvos.tipo, aguardando));
+    renderizarAtalhos(true);
+    return;
+  }
+
   // Coleta (não depende de construção, exceto pelas regras de conteúdo)
-  const coleta = ACOES_COLETA
+  // (a árvore natalina não tem nenhuma outra ação: nem gelo, nem pesca)
+  const semColeta = construcao?.tipo === "arvore_natalina";
+  const coleta = semColeta ? [] : ACOES_COLETA
     .filter((acao) => acaoCombinaComBloco(acao, bloco, !!construcao))
     .map((acao) => criarBotaoDeColeta(acao, aguardando, bloco.bioma));
-  if (temOceanoPertoDeMim(PESCA_OCEANO.raio)) coleta.push(criarBotaoDePescaOceano());
+  if (!semColeta && temOceanoPertoDeMim(PESCA_OCEANO.raio)) coleta.push(criarBotaoDePescaOceano());
   if (coleta.length) elementos.push(criarSecao("Coleta", coleta));
 
   if (construcao?.natural) {
-    elementos.push(construcao.trocas ? criarSecaoDoMercador(construcao, aguardando) : criarSecaoDeTesouro(construcao, aguardando));
+    elementos.push(
+      construcao.tipo === "arvore_natalina" ? criarSecaoDaArvoreNatalina(construcao, aguardando)
+        : construcao.trocas ? criarSecaoDoMercador(construcao, aguardando)
+        : criarSecaoDeTesouro(construcao, aguardando)
+    );
   } else if (construcao && !ehMinha) {
     const compartilhado = CONSTRUCOES[construcao.tipo].compartilhado;
     elementos.push(criarNota(
@@ -465,15 +728,20 @@ export function atualizarAcoes() {
       const botoesDeFabricar = criarBotoesDeFabricar(bloco, aguardando);
       if (botoesDeFabricar.length) elementos.push(criarSecao("Fabricar", botoesDeFabricar));
     }
+    if (construcao.tipo === "acampamento") elementos.push(...criarSecoesDoAcampamento(construcao, bloco, aguardando));
+    if (construcao.tipo === "bazar") elementos.push(criarSecaoDoBazar(aguardando));
     elementos.push(criarSecao("Estrutura", criarBotoesDeEstrutura(bloco, aguardando)));
   } else {
     const colocar = criarBotoesDeColocar(aguardando);
     if (colocar.length) elementos.push(criarSecao("Colocar", colocar));
   }
 
+  // Decorações valem em qualquer bloco (inclusive na árvore natalina)
+  elementos.push(...criarSecoesDeDecoracao(bloco, aguardando));
+
   if (elementos.length === 0) {
     elementos.push(criarNota("Não há nada para fazer neste bloco."));
   }
   elLista.append(...elementos);
-  renderizarAtalhos();
+  renderizarAtalhos(true);
 }

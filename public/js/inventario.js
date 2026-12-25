@@ -102,6 +102,31 @@ export class Inventario {
     return true;
   }
 
+  /**
+   * Botão direito num slot: manda UMA unidade do item para outro espaço — um slot do mesmo
+   * item que ainda não esteja cheio ou, se não houver, um espaço vazio. Se nenhum serve, não faz nada.
+   * Devolve true se moveu.
+   */
+  enviarUmaUnidade(indice) {
+    const origem = this.slots[indice];
+    if (!origem) return false;
+
+    let destino = this.slots.find((s, i) => i !== indice && s.item === origem.item && s.qtd < MAX_POR_SLOT);
+    if (!destino) {
+      // Espaço vazio: só vale a pena se sobrar algo no slot de origem (senão seria o mesmo slot de novo)
+      if (origem.qtd <= 1 || this.slots.length >= this.capacidade) return false;
+      destino = { item: origem.item, qtd: 0 };
+      this.slots.push(destino);
+    }
+
+    origem.qtd--;
+    destino.qtd++;
+    if (origem.qtd === 0) this.slots.splice(indice, 1);
+
+    notificarMudanca();
+    return true;
+  }
+
   /** Aumenta a quantidade de espaços (nunca diminui). */
   ampliar(novaCapacidade) {
     this.capacidade = Math.max(this.capacidade, novaCapacidade);
@@ -155,9 +180,10 @@ export function limparInventarios() {
 
 /**
  * Desenha os espaços de um inventário (ocupados e vazios) dentro de `elemento`.
- * Se `aoClicar` for dado, os slots ocupados ficam clicáveis e chamam `aoClicar(indice)`.
+ * Se `aoClicar` for dado, os slots ocupados ficam clicáveis e chamam `aoClicar(indice)`;
+ * `aoClicarDireito(indice)` é o mesmo para o botão direito.
  */
-export function desenharSlots(elemento, inventario, aoClicar = null) {
+export function desenharSlots(elemento, inventario, aoClicar = null, aoClicarDireito = null) {
   const elementos = [];
 
   for (let i = 0; i < inventario.capacidade; i++) {
@@ -180,6 +206,12 @@ export function desenharSlots(elemento, inventario, aoClicar = null) {
         elSlot.classList.add("clicavel");
         elSlot.addEventListener("click", () => aoClicar(i));
       }
+      if (aoClicarDireito) {
+        elSlot.addEventListener("contextmenu", (evento) => {
+          evento.preventDefault(); // não abre o menu do navegador
+          aoClicarDireito(i);
+        });
+      }
     }
 
     elementos.push(elSlot);
@@ -198,5 +230,5 @@ export function definirAoClicarSlot(funcao) {
 
 /** Desenha o inventário do jogador. */
 export function renderizarInventario() {
-  desenharSlots(elInventario, inventarioJogador, aoClicarSlot);
+  desenharSlots(elInventario, inventarioJogador, aoClicarSlot, (indice) => inventarioJogador.enviarUmaUnidade(indice));
 }

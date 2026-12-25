@@ -37,6 +37,10 @@ const elTooltip = document.getElementById("tooltip");
  *   { tipo: "construir", alvo }                total de construções feitas
  *   { tipo: "melhorar",  alvo }                total de melhorias feitas
  *   { tipo: "derrubar",  alvo }                árvores derrubadas (esgotadas) com o machado
+ *   { tipo: "animais",   alvo }                blocos de animais diferentes visitados
+ *   { tipo: "natal",     alvo }                árvores natalinas decoradas com um presente
+ *
+ * `pontos` (opcional): pontos extras dados ao concluir (hoje só "Feliz Natal"; quem paga é o servidor).
  *
  * `desbloqueia` (opcional): ids de receitas liberadas ao concluir a missão — uma
  * chave de RECEITAS_ITENS (ferramentas) ou de CONSTRUCOES (ex.: "bau"), ver config.js.
@@ -60,19 +64,19 @@ export const ARVORE = [
   { id: "agricultor", titulo: "Agricultor", pais: ["lenhador"],
     descricao: "Derrube uma árvore usando um machado.",
     meta: { tipo: "derrubar", alvo: 1 },
-    desbloqueia: ["plantacao"] },
+    desbloqueia: ["plantacao", "fazenda"] },
 
   { id: "minerador", titulo: "Minerador", pais: ["lenhador"],
     descricao: "Colete 10 pedras.",
     meta: { tipo: "coletar", item: "pedra", alvo: 10 },
     desbloqueia: ["pedreira", "refinaria", "aterro"] },
 
-  { id: "pescador", titulo: "Pescador", pais: ["primeira_acao"],
-    descricao: "Pesque 5 peixes.",
-    meta: { tipo: "coletar", item: "peixe", alvo: 5 },
-    desbloqueia: ["lanca", "sapato"] },
+  { id: "cacador", titulo: "Caçador", pais: ["primeira_acao"],
+    descricao: "Visite 5 blocos de animais diferentes.",
+    meta: { tipo: "animais", alvo: 5 },
+    desbloqueia: ["lanca", "sapato", "acampamento"] },
 
-  { id: "navegacao", titulo: "Navegação", pais: ["pescador"],
+  { id: "navegacao", titulo: "Navegação", pais: ["cacador"],
     descricao: "Pesque 15 peixes para aprender a navegar.",
     meta: { tipo: "coletar", item: "peixe", alvo: 15 },
     desbloqueia: ["porto"] },
@@ -96,20 +100,25 @@ export const ARVORE = [
 
   { id: "andarilho", titulo: "Andarilho", pais: ["explorador"],
     descricao: "Ande 100 blocos no total.",
-    meta: { tipo: "passos", alvo: 100 } },
+    meta: { tipo: "passos", alvo: 100 },
+    desbloqueia: ["bazar"] },
 
   { id: "alpinista", titulo: "Alpinista", pais: ["explorador"],
     descricao: "Chegue a um bloco de Neve.",
     meta: { tipo: "visitar", bioma: "NEVE", alvo: 1 } },
 
-  { id: "sobrevivente", titulo: "Sobrevivente", pais: ["minerador", "pescador"],
+  { id: "feliz_natal", titulo: "Feliz Natal", pais: ["alpinista"],
+    descricao: "Decore uma árvore natalina com um presente (a decoração do bazar).",
+    meta: { tipo: "natal", alvo: 1 }, pontos: 5 },
+
+  { id: "sobrevivente", titulo: "Sobrevivente", pais: ["minerador", "cacador"],
     descricao: "Execute 50 ações no total.",
     meta: { tipo: "acoes", alvo: 50 } }
 ];
 
 /** Contadores que alimentam as metas. */
 function novasEstatisticas() {
-  return { passos: 0, acoes: 0, coletado: {}, biomas: new Set(), construcoes: 0, melhorias: 0, derrubadas: 0 };
+  return { passos: 0, acoes: 0, coletado: {}, biomas: new Set(), construcoes: 0, melhorias: 0, derrubadas: 0, animais: new Set(), natal: 0 };
 }
 
 let stats = novasEstatisticas();
@@ -219,6 +228,12 @@ export function registrarPasso(bioma) {
   avaliarMissoes();
 }
 
+/** O jogador está num bloco com animais (conta cada bloco uma vez só). */
+export function registrarBlocoComAnimais(x, y) {
+  stats.animais.add(`${x},${y}`);
+  avaliarMissoes();
+}
+
 /** O jogador construiu uma estrutura. */
 export function registrarConstrucao() {
   stats.construcoes++;
@@ -234,6 +249,18 @@ export function registrarDerrubada() {
 /** O jogador subiu o nível de uma construção. */
 export function registrarMelhoria() {
   stats.melhorias++;
+  avaliarMissoes();
+}
+
+/** A missão "Feliz Natal" está liberada e ainda não foi concluída? (o cliente avisa o servidor, que paga os pontos) */
+export function missaoNatalDisponivel() {
+  const no = ARVORE.find((n) => n.id === "feliz_natal");
+  return estaDesbloqueado(no) && !concluidas.has(no.id);
+}
+
+/** O servidor confirmou: decorei uma árvore natalina com um presente. */
+export function registrarArvoreDecorada() {
+  stats.natal++;
   avaliarMissoes();
 }
 
@@ -257,6 +284,8 @@ function valorDaMeta(meta) {
     case "construir": return stats.construcoes;
     case "melhorar": return stats.melhorias;
     case "derrubar": return stats.derrubadas;
+    case "animais":  return stats.animais.size;
+    case "natal":    return stats.natal;
     default:        return 0;
   }
 }
@@ -278,7 +307,7 @@ function avaliarMissoes(notificar = true) {
         algumaConcluida = true;
         if (notificar) {
           const liberou = (no.desbloqueia ?? []).map(nomeDaReceita).join(", ");
-          mostrarToast(`🏆 Missão concluída: ${no.titulo}` + (liberou ? ` · 🔓 Liberou: ${liberou}` : ""));
+          mostrarToast(`🏆 Missão concluída: ${no.titulo}` + (liberou ? ` · 🔓 Liberou: ${liberou}` : "") + (no.pontos ? ` · ⭐ +${no.pontos} pontos` : ""));
         }
       }
     }
@@ -386,6 +415,13 @@ function mostrarTooltip(no, alvo) {
     libera.classList.add("tooltip-progresso");
     libera.textContent = `🔓 Libera: ${no.desbloqueia.map(nomeDaReceita).join(", ")}`;
     elTooltip.appendChild(libera);
+  }
+
+  if (no.pontos) {
+    const bonus = document.createElement("div");
+    bonus.classList.add("tooltip-progresso");
+    bonus.textContent = `⭐ Dá ${no.pontos} pontos ao concluir`;
+    elTooltip.appendChild(bonus);
   }
 
   // Posiciona acima da bolinha (ou abaixo, se faltar espaço), sem sair da tela

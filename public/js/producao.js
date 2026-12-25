@@ -7,6 +7,7 @@
  *   • pedreira → 10% poeira; nos outros 90% sorteia pedra, carvão, cobre, ferro, pedra rara
  *     ou joia rara conforme a tabela de pesos
  *   • plantação → 3 a 6 frutas por vez
+ *   • fazenda → 1 carne, 1–2 frutas ou 1–2 madeiras (33% cada); no 1% restante, 1–2 peixes
  * Se o armazenamento estiver cheio, espera o próximo ciclo e tenta de novo. A exceção é a
  * POEIRA da pedreira: se os espaços fixos estiverem cheios, abre-se 1 espaço TEMPORÁRIO só
  * para ela, que some quando o jogador coleta a poeira.
@@ -57,22 +58,24 @@ export function segundosParaProxima(idConstrucao, agora = Date.now()) {
 
 /* ================================ PRODUÇÃO ================================ */
 
-/** Sorteia uma linha de uma tabela de pesos [{ item, peso }]. */
+/** Sorteia uma linha de uma tabela de pesos [{ item, peso, min?, max? }]. */
 function sortearDaTabela(tabela) {
   const total = tabela.reduce((soma, linha) => soma + linha.peso, 0);
   let ponto = Math.random() * total;
   for (const linha of tabela) {
     ponto -= linha.peso;
-    if (ponto < 0) return linha.item;
+    if (ponto < 0) return linha;
   }
-  return tabela[tabela.length - 1].item;
+  return tabela[tabela.length - 1];
 }
 
-/** O que a construção produz neste ciclo. */
+/** O que a construção produz neste ciclo: { item, qtd } (a quantidade é sorteada entre min e max). */
 export function sortearProducao(producao) {
-  if (!producao.tabela) return producao.item;
-  if (Math.random() < producao.chancePoeira) return "poeira";
-  return sortearDaTabela(producao.tabela);
+  if (!producao.tabela) return { item: producao.item, qtd: sortearInteiro(producao.min ?? 1, producao.max ?? 1) };
+  if (producao.chancePoeira && Math.random() < producao.chancePoeira) return { item: "poeira", qtd: 1 };
+
+  const { item, min = 1, max = 1 } = sortearDaTabela(producao.tabela);
+  return { item, qtd: sortearInteiro(min, max) };
 }
 
 /**
@@ -100,7 +103,7 @@ function produzirConstrucao(construcao, def, agora) {
   let alvo = Math.min(proximoCiclo.get(construcao.id) ?? agora + intervalo, agora + intervalo);
 
   for (let i = 0; agora >= alvo && i < LIMITE_DE_RECUPERACAO; i++) {
-    const item = sortearProducao(def.producao);
+    const { item, qtd } = sortearProducao(def.producao);
 
     // Poeira nunca é perdida: se os espaços fixos estão cheios, abre um temporário
     if (item === "poeira" && !armazenamento.cabe(item, 1)) {
@@ -108,8 +111,7 @@ function produzirConstrucao(construcao, def, agora) {
     }
 
     if (armazenamento.cabe(item, 1)) {
-      const { min = 1, max = 1 } = def.producao; // quantidade por ciclo (plantação: 3–6 frutas)
-      armazenamento.adicionar(item, sortearInteiro(min, max)); // o que não couber se perde
+      armazenamento.adicionar(item, qtd); // o que não couber se perde
       alvo += intervalo;
     } else {
       alvo = agora + intervalo; // cheio: tenta de novo no próximo ciclo
