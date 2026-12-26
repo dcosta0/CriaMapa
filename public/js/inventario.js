@@ -28,17 +28,26 @@ function notificarMudanca() {
   ouvintes.forEach((funcao) => funcao());
 }
 
+/** Quanto de cada item o inventário "tem" no modo teste (sala chamada "teste"). */
+const QUANTIDADE_ILIMITADA = 9999;
+
 /* ================================== CLASSE ================================== */
 
 export class Inventario {
   constructor(capacidade) {
     this.capacidade = capacidade; // quantidade de espaços (slots)
     this.slots = [];              // só os slots ocupados
+    this.ilimitado = false;       // modo "teste": contar() devolve sempre bastante e remover() não gasta nada
   }
 
-  /** Total de um item somando todos os slots. */
-  contar(item) {
+  /** Quantidade que está de fato nos slots (ignora o modo ilimitado). */
+  contarReal(item) {
     return this.slots.filter((s) => s.item === item).reduce((total, s) => total + s.qtd, 0);
+  }
+
+  /** Total de um item somando todos os slots (no modo teste, sempre QUANTIDADE_ILIMITADA). */
+  contar(item) {
+    return this.ilimitado ? QUANTIDADE_ILIMITADA : this.contarReal(item);
   }
 
   estaVazio() {
@@ -86,6 +95,7 @@ export class Inventario {
    * Só retira se houver o suficiente; devolve true/false.
    */
   remover(item, quantidade) {
+    if (this.ilimitado) return true; // modo teste: nada é gasto
     if (this.contar(item) < quantidade) return false;
 
     let restante = quantidade;
@@ -97,6 +107,31 @@ export class Inventario {
       restante -= retirar;
       if (slot.qtd === 0) this.slots.splice(i, 1);
     }
+
+    notificarMudanca();
+    return true;
+  }
+
+  /**
+   * Botão direito num slot: manda UMA unidade do item para outro espaço — um slot do mesmo
+   * item que ainda não esteja cheio ou, se não houver, um espaço vazio. Se nenhum serve, não faz nada.
+   * Devolve true se moveu.
+   */
+  enviarUmaUnidade(indice) {
+    const origem = this.slots[indice];
+    if (!origem) return false;
+
+    let destino = this.slots.find((s, i) => i !== indice && s.item === origem.item && s.qtd < MAX_POR_SLOT);
+    if (!destino) {
+      // Espaço vazio: só vale a pena se sobrar algo no slot de origem (senão seria o mesmo slot de novo)
+      if (origem.qtd <= 1 || this.slots.length >= this.capacidade) return false;
+      destino = { item: origem.item, qtd: 0 };
+      this.slots.push(destino);
+    }
+
+    origem.qtd--;
+    destino.qtd++;
+    if (origem.qtd === 0) this.slots.splice(indice, 1);
 
     notificarMudanca();
     return true;
@@ -127,6 +162,12 @@ export class Inventario {
 
 export const inventarioJogador = new Inventario(SLOTS_INVENTARIO);
 
+/** Liga/desliga o modo teste (recursos ilimitados) no inventário do jogador. */
+export function definirModoTeste(ligado) {
+  inventarioJogador.ilimitado = ligado;
+  notificarMudanca();
+}
+
 /** id da construção → Inventario (só das construções do próprio jogador). */
 const armazenamentos = new Map();
 
@@ -147,6 +188,7 @@ export function removerArmazenamento(idConstrucao) {
 /** Esvazia tudo (ao entrar ou sair de uma partida). */
 export function limparInventarios() {
   inventarioJogador.slots = [];
+  inventarioJogador.ilimitado = false;
   armazenamentos.clear();
   notificarMudanca();
 }
@@ -155,9 +197,10 @@ export function limparInventarios() {
 
 /**
  * Desenha os espaços de um inventário (ocupados e vazios) dentro de `elemento`.
- * Se `aoClicar` for dado, os slots ocupados ficam clicáveis e chamam `aoClicar(indice)`.
+ * Se `aoClicar` for dado, os slots ocupados ficam clicáveis e chamam `aoClicar(indice)`;
+ * `aoClicarDireito(indice)` é o mesmo para o botão direito.
  */
-export function desenharSlots(elemento, inventario, aoClicar = null) {
+export function desenharSlots(elemento, inventario, aoClicar = null, aoClicarDireito = null) {
   const elementos = [];
 
   for (let i = 0; i < inventario.capacidade; i++) {
@@ -180,6 +223,12 @@ export function desenharSlots(elemento, inventario, aoClicar = null) {
         elSlot.classList.add("clicavel");
         elSlot.addEventListener("click", () => aoClicar(i));
       }
+      if (aoClicarDireito) {
+        elSlot.addEventListener("contextmenu", (evento) => {
+          evento.preventDefault(); // não abre o menu do navegador
+          aoClicarDireito(i);
+        });
+      }
     }
 
     elementos.push(elSlot);
@@ -198,5 +247,5 @@ export function definirAoClicarSlot(funcao) {
 
 /** Desenha o inventário do jogador. */
 export function renderizarInventario() {
-  desenharSlots(elInventario, inventarioJogador, aoClicarSlot);
+  desenharSlots(elInventario, inventarioJogador, aoClicarSlot, (indice) => inventarioJogador.enviarUmaUnidade(indice));
 }

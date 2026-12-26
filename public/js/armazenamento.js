@@ -156,10 +156,11 @@ export function atualizarArmazenamento() {
   const def = CONSTRUCOES[construcao.tipo];
   elAba.hidden = false;
   elTitulo.textContent =
-    `${def.icone} Armazenamento — ${def.nome} (nível ${construcao.nivel}) · ` +
+    `${def.icone} ${def.soColeta ? "Coleta" : "Armazenamento"} — ${def.nome} (nível ${construcao.nivel}) · ` +
     `${inventario.slots.length}/${inventario.capacidade} espaços`;
 
   elSlots.classList.remove("refinaria");
   desenharSlots(elSlots, inventario, (indice) => transferir(inventario, inventarioJogador, indice));
-  definirAoClicarSlot((indice) => transferir(inventarioJogador, inventario, indice));
+  // Construções "só de coleta" (fazenda, acampamento): o jogador não guarda itens nelas
+  definirAoClicarSlot(def.soColeta ? null : (indice) => transferir(inventarioJogador, inventario, indice));
 }

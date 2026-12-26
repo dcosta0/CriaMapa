@@ -41,7 +41,7 @@ export const LIMIARES = {
   oceano: 0.34,      // elevação abaixo disso = Oceano
   praia: 0.39,       // elevação abaixo disso (e acima do oceano) = Praia
   montanha: 0.68,    // elevação acima disso = Montanha
-  neve: 0.78,        // elevação acima disso = Neve
+  neve: 0.75,        // elevação acima disso = Neve
   deserto: 0.33,     // umidade abaixo disso = Deserto
   planicie: 0.62,    // umidade abaixo disso = Planície (acima = Floresta)
   nascenteRio: 0.64  // elevação mínima para um ponto poder ser nascente de rio
@@ -67,17 +67,19 @@ export const CONTEUDOS = {
   nada:    { nome: "Nada",    icone: "" },
   arvore:  { nome: "Árvore",  icone: "🌳" },
   animais: { nome: "Animais", icone: "🐾" },
-  pedra:   { nome: "Pedra",   icone: "🪨" }
+  pedra:   { nome: "Pedra",   icone: "🪨" },
+  cavalo:  { nome: "Cavalo",  icone: "🐴" },
+  baleia:  { nome: "Baleia",  icone: "🐋" }
 };
 
 /** Chance (0 a 1) de cada conteúdo em cada bioma. O que sobrar vira "nada". */
 export const CHANCE_CONTEUDO = {
-  OCEANO:   { animais: 0.25 },
+  OCEANO:   { animais: 0.25, baleia: 0.10 },
   RIO:      { animais: 0.40 },
-  PRAIA:    { animais: 0.08, pedra: 0.03 },
+  PRAIA:    { animais: 0.08, pedra: 0.03, cavalo: 0.02 },
   DESERTO:  { arvore: 0.05, pedra: 0.08, animais: 0.03 },
-  PLANICIE: { arvore: 0.15, animais: 0.10, pedra: 0.04 },
-  FLORESTA: { arvore: 0.55, animais: 0.10, pedra: 0.03 },
+  PLANICIE: { arvore: 0.15, animais: 0.10, pedra: 0.04, cavalo: 0.02 },
+  FLORESTA: { arvore: 0.55, animais: 0.10, pedra: 0.03, cavalo: 0.10 },
   MONTANHA: { pedra: 0.40, arvore: 0.05, animais: 0.03 },
   NEVE:     { pedra: 0.15, arvore: 0.05, animais: 0.06 }
 };
@@ -115,6 +117,7 @@ export const ITENS = {
   vara_pesca: { nome: "Vara de pesca", icone: "🎣" },
   lanca:      { nome: "Lança",         icone: "🗡️" },
   sapato:     { nome: "Sapato",        icone: "👟" },
+  arpao:      { nome: "Arpão",         icone: "🔱" },
   // Construções fabricadas na casa (ou destruídas): ficam no inventário até serem colocadas no mapa
   bau:        { nome: "Armazém",           icone: "📦" },
   pedreira:   { nome: "Pedreira",      icone: "⛰️" },
@@ -123,7 +126,25 @@ export const ITENS = {
   templo:     { nome: "Templo",        icone: "🏛️" },
   plantacao:  { nome: "Plantação",     icone: "🌾" },
   refinaria:  { nome: "Refinaria",     icone: "🏭" },
-  aterro:     { nome: "Aterro sanitário", icone: "🗑️" }
+  aterro:     { nome: "Aterro sanitário", icone: "🗑️" },
+  fazenda:    { nome: "Fazenda",       icone: "🐄" },
+  acampamento: { nome: "Acampamento",  icone: "⛺" },
+  servico:    { nome: "Serviço",       icone: "📜" },
+  bazar:      { nome: "Bazar",         icone: "🏪" },
+  // Itens do bazar: decorações (decoracao: true) vão nos blocos do mapa; a bússola é um item útil
+  girassol:   { nome: "Girassol",      icone: "🌻", decoracao: true },
+  presente:   { nome: "Presente",      icone: "🎁", decoracao: true },
+  tulipa:     { nome: "Tulipa",        icone: "🌷", decoracao: true },
+  rosa:       { nome: "Rosa",          icone: "🌹", decoracao: true },
+  margarida:  { nome: "Margarida",     icone: "🌼", decoracao: true },
+  bussola:    { nome: "Bússola",       icone: "🧭" },
+  // Oficina: o cavalo vem da fazenda; os outros itens são fabricados na oficina nível 2
+  cavalo:     { nome: "Cavalo",        icone: "🐴" },
+  montaria:   { nome: "Montaria",      icone: "🐎" },
+  engrenagem: { nome: "Engrenagem",    icone: "⚙️" },
+  cadeado:    { nome: "Cadeado",       icone: "🔒" },
+  wifi:       { nome: "Wi-Fi",         icone: "📶" },
+  oficina:    { nome: "Oficina",       icone: "🔧" }
 };
 
 /** Chance de uma pedra rara/joia rara ao quebrar pedra com a picareta. */
@@ -211,6 +232,19 @@ export const ACOES_COLETA = [
     gera: { item: "carne", min: 1, max: 2 }, chanceDestruir: 0.35,
     extras: [{ item: "pele", min: 1, max: 2 }] },
 
+  { id: "pegar cavalo", nome: "Pegar cavalo", icone: "🐴",
+    descricao: "Pega um cavalo.",
+    conteudos: ["cavalo"], biomas: ["DESERTO", "PLANICIE", "FLORESTA"],
+    gera: { item: "cavalo", min: 1, max: 1 }, chanceDestruir: 1.00,
+  },
+
+  { id: "cacar baleia", nome: "Caçar baleia", icone: "🏹",
+    descricao: "Caça as baleias deste bloco.",
+    conteudos: ["baleia"], biomas: ["OCEANO"],
+    requer: "arpao",
+    gera: { item: "carne", min: 4, max: 8 }, chanceDestruir: 0.60,
+    extras: [{ item: "pele", min: 1, max: 2 }] },
+
   // Exceções: funcionam mesmo em blocos "nada" e não destroem nada
   { id: "quebrar_gelo", nome: "Quebrar gelo", icone: "🧊",
     descricao: "Lasca blocos de gelo da neve.",
@@ -245,12 +279,15 @@ export const PESCA_OCEANO = {
  *   destruivel      false = não pode ser destruída (a casa)
  *   item            item fabricado na casa e colocado no mapa; volta ao inventário ao destruir
  *   blocos          conteúdos de bloco onde pode ser colocada (padrão: só "nada")
+ *   biomasPermitidos  (opcional) se existir, SÓ pode nesses biomas
  *   biomasProibidos biomas onde NÃO pode (padrão: BIOMAS_SEM_CONSTRUCAO)
  *   vizinhoDeBioma  exige um bloco desse bioma colado (acima/abaixo/esquerda/direita)
  *   nivelEmPedra    nível inicial se colocada sobre um bloco de pedra
  *   nivelEmBioma    nível inicial por bioma, ex.: { PLANICIE: 2 }
  *   producao        o que é produzido sozinho a cada `intervaloSeg`: { item, min?, max? } (plantação)
- *                   ou { chancePoeira, tabela } (pedreira)
+ *                   ou { tabela: [{ item, peso, min?, max? }], chancePoeira? } (pedreira, fazenda)
+ *   soColeta        true = o armazenamento só serve para COLETAR (o jogador não guarda itens nele)
+ *   acampamento     { servicos: [{ custo }] } — opções de fabricar o item "serviço" (ver SAQUE, GUERREIROS e EXPLORADORES)
  *   aterro          { intervaloSeg, pontosPorUnidade, semPontos } — destrói o conteúdo e rende pontos
  *   semMelhoria     true = não tem opção de melhorar
  *   niveis          lista de níveis; niveis[0] é o básico:
@@ -318,6 +355,43 @@ export const CONSTRUCOES = {
       { slots: 2, pontos: 11, intervaloSeg: 20, custo: { madeira: 20, fruta: 10 } }
     ]
   },
+  fazenda: {
+    nome: "Fazenda", icone: "🐄", destruivel: true, item: "fazenda", semMelhoria: true, soColeta: true,
+    descricao: "Produz carne, frutas, madeira ou cavalos sozinha. Só em planície, floresta ou praia.",
+    biomasPermitidos: ["PLANICIE", "FLORESTA", "PRAIA"],
+    // Cada ciclo: carne, fruta, madeira ou cavalo com chance igual (24,75% cada); o 1% restante rende peixe
+    producao: {
+      tabela: [
+        { item: "carne",   peso: 24.75, min: 1, max: 1 },
+        { item: "fruta",   peso: 24.75, min: 1, max: 2 },
+        { item: "madeira", peso: 24.75, min: 1, max: 2 },
+        { item: "cavalo",  peso: 24.75, min: 1, max: 1 },
+        { item: "peixe",   peso: 1,     min: 1, max: 2 }
+      ]
+    },
+    niveis: [{ slots: 4, pontos: 6, intervaloSeg: 8 }]
+  },
+  acampamento: {
+    nome: "Acampamento", icone: "⛺", destruivel: true, item: "acampamento", semMelhoria: true, soColeta: true,
+    descricao: "Cria serviços e envia saqueadores para roubar construções de outros jogadores.",
+    // Duas formas de fabricar 1 item "serviço" (escolhidas nas ações do acampamento)
+    acampamento: { servicos: [{ custo: { refeicao: 2 } }, { custo: { fruta: 20 } }] },
+    // 10 espaços só de coleta: é onde chega o que os saqueadores e exploradores trazem
+    niveis: [{ slots: 10, pontos: 4 }]
+  },
+  oficina: {
+    nome: "Oficina", icone: "🔧", destruivel: true, item: "oficina",
+    descricao: "Fabrica o mesmo que a casa nível 1; no nível 2 também faz montaria, engrenagem, cadeado e wi-fi.",
+    niveis: [
+      { pontos: 3 },
+      { pontos: 6, custo: { carvao: 2, pedra: 5 } }
+    ]
+  },
+  bazar: {
+    nome: "Bazar", icone: "🏪", destruivel: true, item: "bazar", semMelhoria: true,
+    descricao: "Fabrica decorações e itens úteis, como a bússola.",
+    niveis: [{ pontos: 4 }]
+  },
   refinaria: {
     nome: "Refinaria", icone: "🏭", destruivel: true, item: "refinaria", refinaria: true,
     descricao: "Queima combustível para cozinhar itens.",
@@ -326,6 +400,11 @@ export const CONSTRUCOES = {
   mercador: {
     nome: "Mercador", icone: "🧙", destruivel: false, somenteNatural: true,
     descricao: "Troca itens. Não pode ser construído nem destruído.",
+    niveis: [{ pontos: 0 }]
+  },
+  arvore_natalina: {
+    nome: "Árvore natalina", icone: "🎄", destruivel: false, somenteNatural: true,
+    descricao: "Cada jogador pode pegar 1 presente aqui. Não pode ser construída nem derrubada.",
     niveis: [{ pontos: 0 }]
   },
   porto: {
@@ -375,16 +454,94 @@ export const RECEITAS_ITENS = {
   vara_pesca: { item: "vara_pesca", custo: { madeira: 3 },            unico: true, descricao: "Pesca em rios, mares e praias." },
   lanca:      { item: "lanca",      custo: { madeira: 4, pedra: 1 },  unico: true, descricao: "Caça animais em terra." },
   sapato:     { item: "sapato",     custo: { pele: 3 },               unico: true, descricao: "Deixa você mais veloz." },
+  arpao:      { item: "arpao",      custo: { madeira: 1, ferro_cozido: 2 }, unico: true, descricao: "Caça baleias no oceano." },
+
+  madeira:    { item: "madeira",    custo: { cacto: 3 },              descricao: "Troca 3 cactos por 1 madeira." },
 
   // Construções: depois de fabricadas, são colocadas em um bloco do mapa
   bau:        { item: "bau",        custo: { madeira: 6 },                          descricao: "Construção de armazenamento." },
   plantacao:  { item: "plantacao",  custo: { fruta: 10, madeira: 5 },              descricao: "Construção que produz frutas." },
+  fazenda:    { item: "fazenda",    custo: { madeira: 4, carne: 4, fruta: 2 },       descricao: "Construção que produz comida e madeira." },
+  acampamento: { item: "acampamento", custo: { madeira: 15, carvao: 3 },           descricao: "Construção que cria serviços e envia saqueadores." },
   aterro:     { item: "aterro",     custo: { ferro: 2, pedra: 4 },                descricao: "Construção que destrói itens por pontos." },
+  oficina:    { item: "oficina",    custo: { ferro: 2, pedra: 5, picareta: 1 },   descricao: "Construção que repete a fabricação da casa nível 1 e, no nível 2, faz itens novos." },
+  bazar:      { item: "bazar",      custo: { madeira: 4, cacto: 4, gelo: 4 },   descricao: "Construção que fabrica decorações e a bússola." },
   refinaria:  { item: "refinaria",  custo: { pedra: 4, carvao: 2 },               descricao: "Construção que cozinha itens." },
   pedreira:   { item: "pedreira",   custo: { madeira: 10, pedra: 10 },  nivelCasa: 2, descricao: "Construção que produz pedra." },
   porto:      { item: "porto",      custo: { madeira: 15, pedra: 5 },   nivelCasa: 2, descricao: "Construção que dá acesso ao oceano." },
   monumento:  { item: "monumento",  custo: { pedra: 20, madeira: 10 },  nivelCasa: 3, descricao: "Construção que rende pontos." },
-  templo:     { item: "templo",     custo: { pedra: 20, areia: 10, fruta: 5 }, nivelCasa: 4, descricao: "Construção que rende pontos." }
+  templo:     { item: "templo",     custo: { pedra: 20, areia: 10, fruta: 5 }, nivelCasa: 3, descricao: "Construção que rende pontos." }
+};
+
+/**
+ * O que o bazar fabrica (o material sai só do inventário). Cada receita faz 1 unidade.
+ *   tipo   "decoracao" (colocada nos blocos do mapa) ou "util"
+ *   unico  só fabrica se o jogador ainda não tiver um no inventário
+ */
+export const RECEITAS_BAZAR = {
+  girassol:  { item: "girassol",  tipo: "decoracao", custo: { fruta: 1 },                descricao: "Flor decorativa para qualquer bloco." },
+  presente:  { item: "presente",  tipo: "decoracao", custo: { tinta: 1, madeira: 1 },    descricao: "Presente decorativo (não é o da árvore natalina)." },
+  tulipa:    { item: "tulipa",    tipo: "decoracao", custo: { fruta: 1 },                descricao: "Flor decorativa para qualquer bloco." },
+  rosa:      { item: "rosa",      tipo: "decoracao", custo: { fruta: 1 },                descricao: "Flor decorativa para qualquer bloco." },
+  margarida: { item: "margarida", tipo: "decoracao", custo: { fruta: 1 },                descricao: "Flor decorativa para qualquer bloco." },
+  bussola:   { item: "bussola",   tipo: "util",      custo: { ferro_cozido: 2 }, unico: true,
+               descricao: "Com ela no inventário, o topo do mapa mostra a coordenada da sua casa." }
+};
+
+/**
+ * O que a oficina fabrica a partir do nível 2 (material só do inventário). Cada receita faz 1 unidade.
+ * No nível 1 a oficina oferece as mesmas receitas da casa nível 1 (RECEITAS_ITENS).
+ */
+export const RECEITAS_OFICINA = {
+  montaria:   { item: "montaria",   tipo: "util", custo: { cavalo: 1, fruta: 4 },                   descricao: "Item para montar." },
+  engrenagem: { item: "engrenagem", tipo: "util", custo: { ferro_cozido: 2 },                       descricao: "Peça mecânica." },
+  cadeado:    { item: "cadeado",    tipo: "util", custo: { ferro_cozido: 2, pedra_rara: 1 },        descricao: "Tranca bem segura." },
+  wifi:       { item: "wifi",       tipo: "util", custo: { pedra_rara: 1, cobre_cozido: 5 },        descricao: "Conexão sem fio." }
+};
+
+/** Máximo de decorações em um mesmo bloco (o canto do bloco só comporta poucos emojis). */
+export const MAX_DECORACOES_POR_BLOCO = 4;
+
+/**
+ * Saqueadores (ação do acampamento). Custam 1 serviço, andam até o alvo e voltam.
+ *   chanceSucesso  sorteada pelo servidor na hora do roubo (se falhar, não roubam nada)
+ *   maxUnidades    quantas unidades de itens aleatórios eles levam, no máximo
+ *   segPorBloco    tempo para andar 1 bloco (vale para saqueadores, guerreiros e exploradores)
+ */
+export const SAQUE = {
+  custo: { servico: 1 },
+  chanceSucesso: 0.75,
+  maxUnidades: 8,
+  segPorBloco: 1
+};
+
+/**
+ * Guerreiros (ação do acampamento): iguais aos saqueadores no trajeto, mas no lugar de roubar,
+ * DESTROEM a construção escolhida se o ataque der certo (os itens dela se perdem e o dono perde
+ * os pontos dela). Alvos: construções de outros jogadores, menos casas e menos as em bioma de oceano.
+ */
+export const GUERREIROS = {
+  custo: { servico: 3, lanca: 1, picareta: 1 },
+  chanceSucesso: 0.6
+};
+
+/**
+ * Exploradores (ação do acampamento): visitam os blocos em volta do acampamento (áreas 3x3, depois
+ * 4x4, 5x5 e 6x6), coletam e REMOVEM o que houver (pedra, árvore, animais) e voltam. Construções
+ * (de qualquer jogador, inclusive monumentos e templos) não são afetadas. Ao juntar
+ * `limiteUnidades` itens ou mais, param na hora e voltam.
+ *   picaretadas  quantos golpes de picareta dão em cada pedra (mesmos ganhos e chances de quebrar pedra)
+ *   arvore       sorteia UMA destas linhas por árvore (madeira ou fruta)
+ *   animais      todas estas linhas rendem juntas
+ */
+export const EXPLORADORES = {
+  custo: { servico: 1, picareta: 1, machado: 1 },
+  areas: [3, 4, 5, 6],
+  limiteUnidades: 30,
+  picaretadas: 2,
+  arvore: [{ item: "madeira", min: 4, max: 8 }, { item: "fruta", min: 4, max: 10 }],
+  animais: [{ item: "carne", min: 2, max: 4 }, { item: "pele", min: 2, max: 4 }],
+  pedra: [{ item: "pedra", min: 1, max: 3 }, { item: "cobre", min: 1, max: 2 }, { item: "carvao", min: 1, max: 2 }, { item: "ferro", min: 1, max: 1 }, { item: "pedra_rara", min: 0, max: 1 }]
 };
 
 /**
@@ -437,6 +594,12 @@ export const ESPERA_PASSO_OCEANO_MS = 350;  // dentro do oceano (vale mesmo com 
  */
 export const CHANCE_ESTRUTURA_NATURAL = 0.012; // por bloco elegível
 export const SLOTS_ESTRUTURA_NATURAL = 4;
+
+/**
+ * Árvore natalina: um bloco especial que, se nascer na NEVE, vira esta árvore (no lugar de
+ * monumento, templo ou mercador). Cada jogador pega UM presente: um item qualquer, de `min` a `max` unidades.
+ */
+export const PRESENTE_NATALINO = { min: 1, max: 5 };
 /** Tesouros possíveis: cada espaço sorteia uma destas linhas e uma quantidade entre min e max (0 = vazio). */
 export const TESOURO_NATURAL = [
   { item: "pedra",      min: 0, max: 8 },
