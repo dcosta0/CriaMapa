@@ -100,6 +100,27 @@
       </div>
     </details>
 
+    <!-- ===== CORREIO: escrever carta (só aparece em pé no próprio correio, pela ação "Escrever carta") ===== -->
+    <section class="aba painel-carta" id="painelCarta" hidden>
+      <h3>✉️ Escrever carta</h3>
+      <label>Para <select id="cartaDestino"></select></label>
+      <textarea id="cartaTexto" rows="5" placeholder="Escreva sua mensagem…"></textarea>
+      <div class="carta-rodape">
+        <span id="cartaContador">0/300</span>
+        <button type="button" id="cartaCancelar">Cancelar</button>
+        <button type="button" id="cartaEnviar">📮 Enviar</button>
+      </div>
+    </section>
+
+    <!-- Leitura de uma carta (botão direito na carta) -->
+    <div class="modal-carta" id="leitorCarta" hidden>
+      <div class="carta-papel" role="dialog" aria-labelledby="leitorDe">
+        <h3 id="leitorDe"></h3>
+        <p id="leitorTexto"></p>
+        <button type="button" id="leitorFechar">Fechar</button>
+      </div>
+    </div>
+
     <!-- ============================ INVENTÁRIO ============================ -->
     <details class="aba" open>
       <summary>🎒 Inventário</summary>

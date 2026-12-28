@@ -32,6 +32,7 @@ import {
   motivoBloqueioColocar, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar,
   comprarMelhoria, motivoBloqueioMelhoria, alternarExtensao
 } from "./construcoes.js";
+import { abrirEscrita, atualizarPainelDeCarta } from "./correio.js";
 import { definirDestino, descreverDestino, descreverViagem } from "./transporte.js";
 import { alvosPossiveis, distanciaAte, iniciarMissao, saqueEmAndamento, descreverMissao, MISSOES } from "./saque.js";
 import { mostrarToast } from "./ui.js";
@@ -473,6 +474,17 @@ function fabricarDaReceita(receita) {
   mostrarToast(`🔨 ${ITENS[receita.item].nome} fabricado!`);
 }
 
+/** Ação do correio: abre o painel de escrita de cartas (que só existe em pé no próprio correio). */
+function criarSecaoDoCorreio() {
+  return criarSecao("📮 Correio", [criarBotao({
+    icone: "✉️", nome: "Escrever carta",
+    descricao: "Escreva uma mensagem e entregue na casa de outro jogador.",
+    detalhe: "Se a casa dele estiver cheia, a carta volta para o seu correio.",
+    motivo: null,
+    aoClicar: () => abrirEscrita()
+  })]);
+}
+
 /** Ações do bazar do jogador: fabricar decorações e itens úteis. */
 function criarSecaoDoBazar(aguardando) {
   const botoes = Object.entries(RECEITAS_BAZAR).map(([id, receita]) => {
@@ -801,6 +813,7 @@ function criarSecaoDeAlvos(acampamento, tipo, aguardando) {
 /** Redesenha o painel de ações para o bloco onde o jogador está agora. */
 export function atualizarAcoes() {
   const bloco = obterBlocoAtual();
+  atualizarPainelDeCarta(bloco);
   elLista.replaceChildren();
   atalhosDoBloco = [];
 
@@ -867,6 +880,7 @@ export function atualizarAcoes() {
     }
     if (construcao.tipo === "acampamento") elementos.push(...criarSecoesDoAcampamento(construcao, bloco, aguardando));
     if (construcao.tipo === "bazar") elementos.push(criarSecaoDoBazar(aguardando));
+    if (construcao.tipo === "correio") elementos.push(criarSecaoDoCorreio());
     if (construcao.tipo === "oficina") elementos.push(...criarSecoesDaOficina(construcao, bloco, aguardando));
     const viagem = descreverViagem(construcao.id);
     if (viagem) elementos.push(criarNota(viagem));

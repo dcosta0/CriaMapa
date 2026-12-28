@@ -8,7 +8,7 @@
  * inventário o leva para o armazenamento (o slot inteiro é movido).
  */
 
-import { CONSTRUCOES } from "./config.js";
+import { CONSTRUCOES, ITENS } from "./config.js";
 import { inventarioJogador, obterArmazenamento, desenharSlots, definirAoClicarSlot } from "./inventario.js";
 import { obterBlocoAtual, obterMeuId, obterConstrucoes } from "./jogo.js";
 import { slotsDaConstrucao, ehSoColeta, temMelhoria } from "./regras.js";
@@ -38,6 +38,7 @@ function guardarNoArmazem(indice, idRemoto = undefined) {
   const slot = inventarioJogador.slots[indice];
   if (!slot) return;
   const { item, qtd } = slot;
+  if (ITENS[item].naoEmpilha) return mostrarToast("✉️ Cartas não podem ser guardadas em armazéns.");
   solicitarAoServidor({ tipo: "guardar", item, qtd, ...(idRemoto !== undefined && { armazem: idRemoto }) }, (resp) => {
     inventarioJogador.remover(item, resp.qtd);
     if (resp.qtd < qtd) mostrarToast("📭 Só coube parte dos itens no armazém.");
@@ -138,6 +139,7 @@ function armazensDaExtensao() {
 /** Clicou num item do inventário longe de qualquer armazenamento: guarda no primeiro armazém da extensão com espaço. */
 function guardarNaExtensao(indice) {
   const slot = inventarioJogador.slots[indice];
+  if (slot && ITENS[slot.item].naoEmpilha) return mostrarToast("✉️ Cartas não podem ser guardadas em armazéns.");
   const alvo = armazensDaExtensao().find((c) =>
     c.slots.length < slotsDaConstrucao(c) || c.slots.some((s) => s.item === slot?.item && s.qtd < 20));
   if (!alvo) return mostrarToast("📭 Os armazéns da extensão estão cheios.");

@@ -101,7 +101,7 @@ export const ARVORE = [
   { id: "andarilho", titulo: "Andarilho", pais: ["explorador"],
     descricao: "Ande 100 blocos no total.",
     meta: { tipo: "passos", alvo: 100 },
-    desbloqueia: ["bazar"] },
+    desbloqueia: ["bazar", "correio"] },
 
   { id: "alpinista", titulo: "Alpinista", pais: ["explorador"],
     descricao: "Chegue a um bloco de Neve.",

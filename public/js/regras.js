@@ -231,7 +231,7 @@ export function sortearRaro() {
 export function podeSerSaqueada(construcao) {
   if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
   const def = CONSTRUCOES[construcao.tipo];
-  return !!def && !def.refinaria && slotsDaConstrucao(construcao) > 0;
+  return !!def && !def.refinaria && !def.semSaque && slotsDaConstrucao(construcao) > 0;
 }
 
 /** A construção tem "Proteção contra roubos"? (vale só para missões que PARTEM depois da melhoria) */

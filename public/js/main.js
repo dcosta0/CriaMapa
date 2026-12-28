@@ -28,6 +28,7 @@ import * as habilidades from "./habilidades.js";
 import * as producao from "./producao.js";
 import * as refinaria from "./refinaria.js";
 import * as saque from "./saque.js";
+import * as correio from "./correio.js";
 import * as transporte from "./transporte.js";
 import * as ui from "./ui.js";
 
@@ -58,6 +59,7 @@ saque.inicializarSaque({
   enviar: (mensagem) => rede.enviar(mensagem),
   aoAtualizar: atualizarPaineisDoBloco
 });
+correio.inicializarCorreio({ enviar: (msg) => rede.enviar(msg) });
 transporte.inicializarTransporte({
   enviar: (mensagem) => rede.enviar(mensagem),
   aoAtualizar: atualizarPaineisDoBloco
@@ -134,6 +136,7 @@ function voltarAoLobby(mensagem, tipo) {
   acoes.cancelarModoSaque();
   saque.reiniciarSaques();
   transporte.reiniciarTransportes();
+  correio.reiniciarCorreio();
   producao.pararProducao();
   jogo.encerrarJogo();
   construcoes.reiniciarPendencias();
@@ -240,6 +243,14 @@ function tratarMensagem(msg) {
       saque.receberExploracao(msg);
       break;
 
+    case "carta_recebida": // alguém me mandou uma carta
+      correio.receberCarta(msg);
+      break;
+
+    case "carta_devolvida": // minha carta voltou (casa do destinatário cheia)
+      correio.receberDevolucao(msg);
+      break;
+
     case "armazem_deposito_resultado": // a montaria da minha fazenda chegou a um armazém
       transporte.receberDeposito(msg);
       break;
@@ -282,6 +293,7 @@ function aoEntrarNaSala(msg) {
   acoes.cancelarModoSaque();
   saque.reiniciarSaques();
   transporte.reiniciarTransportes();
+  correio.reiniciarCorreio();
   jogo.iniciarJogo(msg);
   construcoes.reiniciarPendencias();
   inventario.limparInventarios();

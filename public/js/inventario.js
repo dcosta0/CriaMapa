@@ -12,6 +12,17 @@
 
 import { ITENS, SLOTS_INVENTARIO, MAX_POR_SLOT } from "./config.js";
 
+/** Quantos itens iguais cabem num espaço (cartas ocupam um espaço cada, pois guardam a mensagem). */
+function tamanhoDaPilha(item) {
+  return ITENS[item]?.naoEmpilha ? 1 : MAX_POR_SLOT;
+}
+
+/** Função que abre a leitura de uma carta (definida pelo correio.js). */
+let leitorDeCartas = null;
+export function definirLeitorDeCartas(funcao) {
+  leitorDeCartas = funcao;
+}
+
 const elInventario = document.getElementById("inventario");
 
 /* ============================== NOTIFICAÇÕES ============================== */
@@ -58,8 +69,8 @@ export class Inventario {
   cabe(item, quantidade) {
     const naoCheios = this.slots
       .filter((s) => s.item === item)
-      .reduce((total, s) => total + (MAX_POR_SLOT - s.qtd), 0);
-    const livres = (this.capacidade - this.slots.length) * MAX_POR_SLOT;
+      .reduce((total, s) => total + (tamanhoDaPilha(item) - s.qtd), 0);
+    const livres = (this.capacidade - this.slots.length) * tamanhoDaPilha(item);
     return naoCheios + livres >= quantidade;
   }
 
@@ -68,21 +79,22 @@ export class Inventario {
    * depois abre slots novos enquanto houver espaço.
    * @returns {number} quantos itens NÃO couberam (0 = tudo guardado)
    */
-  adicionar(item, quantidade) {
+  adicionar(item, quantidade, carta = null) {
     let restante = quantidade;
+    const pilha = tamanhoDaPilha(item);
 
     for (const slot of this.slots) {
       if (restante <= 0) break;
-      if (slot.item === item && slot.qtd < MAX_POR_SLOT) {
-        const cabe = Math.min(MAX_POR_SLOT - slot.qtd, restante);
+      if (slot.item === item && slot.qtd < pilha) {
+        const cabe = Math.min(pilha - slot.qtd, restante);
         slot.qtd += cabe;
         restante -= cabe;
       }
     }
 
     while (restante > 0 && this.slots.length < this.capacidade) {
-      const qtd = Math.min(MAX_POR_SLOT, restante);
-      this.slots.push({ item, qtd });
+      const qtd = Math.min(pilha, restante);
+      this.slots.push(carta ? { item, qtd, carta } : { item, qtd });
       restante -= qtd;
     }
 
@@ -121,7 +133,7 @@ export class Inventario {
     const origem = this.slots[indice];
     if (!origem) return false;
 
-    let destino = this.slots.find((s, i) => i !== indice && s.item === origem.item && s.qtd < MAX_POR_SLOT);
+    let destino = this.slots.find((s, i) => i !== indice && s.item === origem.item && s.qtd < tamanhoDaPilha(origem.item));
     if (!destino) {
       // Espaço vazio: só vale a pena se sobrar algo no slot de origem (senão seria o mesmo slot de novo)
       if (origem.qtd <= 1 || this.slots.length >= this.capacidade) return false;
@@ -148,7 +160,7 @@ export class Inventario {
     const slot = this.slots[indice];
     if (!slot) return 0;
 
-    const sobra = destino.adicionar(slot.item, slot.qtd);
+    const sobra = destino.adicionar(slot.item, slot.qtd, slot.carta ?? null);
     const movida = slot.qtd - sobra;
     slot.qtd = sobra;
     if (slot.qtd === 0) this.slots.splice(indice, 1);
@@ -211,22 +223,25 @@ export function desenharSlots(elemento, inventario, aoClicar = null, aoClicarDir
     if (slot) {
       const info = ITENS[slot.item];
       elSlot.classList.add("cheio");
-      elSlot.title = `${info.nome} × ${slot.qtd}`;
+      elSlot.title = slot.carta ? `Carta de ${slot.carta.de} — botão direito para ler` : `${info.nome} × ${slot.qtd}`;
       elSlot.textContent = info.icone;
 
-      const elQtd = document.createElement("span");
-      elQtd.classList.add("qtd");
-      elQtd.textContent = slot.qtd;
-      elSlot.appendChild(elQtd);
+      if (!info.naoEmpilha) {
+        const elQtd = document.createElement("span");
+        elQtd.classList.add("qtd");
+        elQtd.textContent = slot.qtd;
+        elSlot.appendChild(elQtd);
+      }
 
       if (aoClicar) {
         elSlot.classList.add("clicavel");
         elSlot.addEventListener("click", () => aoClicar(i));
       }
-      if (aoClicarDireito) {
+      if (slot.carta || aoClicarDireito) {
         elSlot.addEventListener("contextmenu", (evento) => {
           evento.preventDefault(); // não abre o menu do navegador
-          aoClicarDireito(i);
+          if (slot.carta) leitorDeCartas?.(slot.carta); // botão direito numa carta: ler a mensagem
+          else aoClicarDireito(i);
         });
       }
     }

@@ -875,3 +875,15 @@ body {
 
 .extensoes { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .extensoes[hidden] { display: none; }
+
+/* Correio: painel de escrita e leitura de cartas */
+.painel-carta { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.painel-carta[hidden] { display: none; }
+.painel-carta textarea { width: 100%; resize: vertical; font: inherit; padding: 8px; box-sizing: border-box; }
+.carta-rodape { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.carta-rodape span { margin-right: auto; opacity: 0.7; font-size: 0.85em; }
+.modal-carta { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.modal-carta[hidden] { display: none; }
+.carta-papel { background: #fdf6e3; color: #333; border-radius: 8px; padding: 20px; max-width: 480px; width: 90%; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); }
+.carta-papel h3 { margin: 0 0 10px; }
+.carta-papel p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; margin: 0 0 14px; }

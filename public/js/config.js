@@ -27,9 +27,10 @@ export const BIOMAS = {
   PRAIA:    { nome: "Praia",    cor: "#fde68a" },
   DESERTO:  { nome: "Deserto",  cor: "#f59e0b" },
   PLANICIE: { nome: "Planície", cor: "#60f55b" },
-  FLORESTA: { nome: "Floresta", cor: "#15803d" },
+  FLORESTA: { nome: "Floresta", cor: "#019437" },
   MONTANHA: { nome: "Montanha", cor: "#78716c" },
-  NEVE:     { nome: "Neve",     cor: "#f8fafc" }
+  NEVE:     { nome: "Neve",     cor: "#f8fafc" },
+  FLORESTA_UMIDA: { nome: "Floresta úmida", cor: "#009e6f" }
 };
 
 /**
@@ -69,22 +70,26 @@ export const CONTEUDOS = {
   animais: { nome: "Animais", icone: "🐾" },
   pedra:   { nome: "Pedra",   icone: "🪨" },
   cavalo:  { nome: "Cavalo",  icone: "🐴" },
-  baleia:  { nome: "Baleia",  icone: "🐋" }
+  baleia:  { nome: "Baleia",  icone: "🐋" },
+  golfinho: { nome: "Golfinho", icone: "🐬" },
+  arvore_umida: { nome: "Árvore úmida", icone: "🌲" }
 };
 
 /** Chance (0 a 1) de cada conteúdo em cada bioma. O que sobrar vira "nada". */
 export const CHANCE_CONTEUDO = {
-  OCEANO:   { animais: 0.25, baleia: 0.10 },
+  OCEANO:   { animais: 0.25, baleia: 0.10, golfinho: 0.02 },
   RIO:      { animais: 0.40 },
   PRAIA:    { animais: 0.08, pedra: 0.03, cavalo: 0.02 },
   DESERTO:  { arvore: 0.05, pedra: 0.08, animais: 0.03 },
   PLANICIE: { arvore: 0.15, animais: 0.10, pedra: 0.04, cavalo: 0.02 },
   FLORESTA: { arvore: 0.55, animais: 0.10, pedra: 0.03, cavalo: 0.10 },
+  FLORESTA_UMIDA: { arvore_umida: 0.55, animais: 0.05, pedra: 0.10},
   MONTANHA: { pedra: 0.40, arvore: 0.05, animais: 0.03 },
   NEVE:     { pedra: 0.15, arvore: 0.05, animais: 0.06 }
 };
 
 export const SLOTS_INVENTARIO = 8;  // espaços do inventário do jogador
+export const MAX_CARACTERES_CARTA = 300; // tamanho máximo da mensagem de uma carta
 export const MAX_POR_SLOT = 20;     // itens iguais empilhados por espaço (1 a 20)
 
 /** Catálogo de itens do jogo (materiais, ferramentas, raridades e construções guardadas). */
@@ -138,6 +143,9 @@ export const ITENS = {
   rosa:       { nome: "Rosa",          icone: "🌹", decoracao: true },
   margarida:  { nome: "Margarida",     icone: "🌼", decoracao: true },
   bussola:    { nome: "Bússola",       icone: "🧭" },
+  // Correio: a carta guarda a mensagem no próprio slot ({ item: "carta", qtd: 1, carta: { de, deId, msg } }), por isso não empilha
+  correio:    { nome: "Correio",       icone: "📮" },
+  carta:      { nome: "Carta",         icone: "✉️", naoEmpilha: true },
   // Oficina: o cavalo vem da fazenda; os outros itens são fabricados na oficina nível 2
   cavalo:     { nome: "Cavalo",        icone: "🐴" },
   montaria:   { nome: "Montaria",      icone: "🐎" },
@@ -244,6 +252,13 @@ export const ACOES_COLETA = [
     requer: "arpao",
     gera: { item: "carne", min: 4, max: 8 }, chanceDestruir: 0.60,
     extras: [{ item: "pele", min: 1, max: 2 }] },
+
+  { id: "cacar golfinho", nome: "Caçar golfinho", icone: "🏹",
+    descricao: "Caça os golfinhos deste bloco.",
+    conteudos: ["golfinho"], biomas: ["OCEANO"],
+    requer: "arpao",
+    gera: { item: "peixe", min: 15, max: 20 }, chanceDestruir: 0.75,
+    extras: [{ item: "pele", min: 3, max: 5 }] },
 
   // Exceções: funcionam mesmo em blocos "nada" e não destroem nada
   { id: "quebrar_gelo", nome: "Quebrar gelo", icone: "🧊",
@@ -436,6 +451,12 @@ export const CONSTRUCOES = {
       { pontos: 60, custo: { carvao: 2, pedra: 5 } }
     ]
   },
+  correio: {
+    nome: "Correio", icone: "📮", destruivel: true, item: "correio", semMelhoria: true, soColeta: true, semSaque: true,
+    descricao: "Entrega cartas escritas por você às casas de outros jogadores. Cartas devolvidas voltam para cá.",
+    // 4 espaços só de coleta: é onde chegam as cartas devolvidas (casa do destinatário cheia)
+    niveis: [{ slots: 4, pontos: 50 }]
+  },
   bazar: {
     nome: "Bazar", icone: "🏪", destruivel: true, item: "bazar", semMelhoria: true,
     descricao: "Fabrica decorações e itens úteis, como a bússola.",
@@ -519,6 +540,7 @@ export const RECEITAS_ITENS = {
   acampamento: { item: "acampamento", custo: { madeira: 15, carvao: 3 },           descricao: "Construção que cria serviços e envia saqueadores." },
   aterro:     { item: "aterro",     custo: { ferro: 2, pedra: 4 },                descricao: "Construção que destrói itens por pontos." },
   oficina:    { item: "oficina",    custo: { ferro: 2, pedra: 5, picareta: 1 },   descricao: "Construção que repete a fabricação da casa nível 1 e, no nível 2, faz itens novos." },
+  correio:    { item: "correio",    custo: { servico: 1, montaria: 1, madeira: 3 }, descricao: "Construção que entrega cartas às casas de outros jogadores." },
   bazar:      { item: "bazar",      custo: { madeira: 4, cacto: 4, gelo: 4 },   descricao: "Construção que fabrica decorações e a bússola." },
   refinaria:  { item: "refinaria",  custo: { pedra: 4, carvao: 2 },               descricao: "Construção que cozinha itens." },
   pedreira:   { item: "pedreira",   custo: { madeira: 10, pedra: 10 },  nivelCasa: 2, descricao: "Construção que produz pedra." },

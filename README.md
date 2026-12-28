@@ -63,6 +63,7 @@ Abra `http://localhost:3000`. Amigos na mesma rede Wi-Fi acessam pelo endereço
 - **Pontos ×10:** todos os pontos de construções/habilidades foram multiplicados por 10 (Feliz Natal = 50), menos os itens vendidos no aterro.
 - **Melhorias independentes** (`melhorias` em cada construção, config.js): compradas à parte, dão pontos, valem enquanto a construção existir; destruída (por você ou atacada) volta sem melhorias. Armazém: Cofre (só o dono usa), Extensão inteligente (o armazém aparece sob o inventário; liga/desliga na aba de ações), Proteção contra roubos. Porto: adicionar pescaria (1–3 peixes/15 s, 2 espaços só de coleta). Refinaria: potência premium (dobra madeira e carvão). Pedreira: melhorar produção, melhorar armazenamento (8 espaços), descarte inteligente (montaria leva a poeira ao aterro a cada 1 min). Fazenda: 3 níveis de produção e destino inteligente (casa ou armazém). Aterro: reciclagem (pedra/joia rara 10, ferro/cobre 5, vidro 3). Plantação: rotação (madeira, cacto ou fruta).
 - **Montarias:** `transporte.js` (animação e entrega; `TRANSPORTE.intervaloSeg` em config.js). Servidor: `saque_iniciar` autoriza o saque (proteção comprada durante o ataque não o afeta), `extensao`, `armazem_deposito`, `construcao_melhorada`.
+- **Correio 📮:** liberado pela habilidade **Andarilho**; custa 1 serviço + 1 montaria + 3 madeiras (50 pontos, sem melhoria). Tem 4 espaços só de coleta. Em pé no seu correio, a ação **Escrever carta** abre um painel (só existe nessa situação) para escolher o destinatário e escrever até 300 caracteres. A carta chega à **casa** do outro jogador; botão direito numa carta (na casa ou no inventário) abre a leitura, com **Fechar** (ou Esc). Se a casa estiver cheia, a carta volta ao remetente e fica no correio dele (se não couber, no inventário). Cartas guardam a mensagem no próprio espaço (`naoEmpilha`), não podem ir para armazéns e o correio não é alvo de saque. Servidor: `carta_enviar` → `carta_recebida`; `carta_devolver` → `carta_devolvida`. Cliente: `correio.js`.
 - **Oceano:** só se entra no oceano a partir de um **porto** (construído ao lado do oceano, exige a habilidade Navegação).
 - **Árvore de habilidades:** libera novas receitas (campo `desbloqueia`).
 
@@ -84,6 +85,7 @@ public/
     regras.js        regras puras compartilhadas cliente/servidor (colocação, oceano, pontos)
     refinaria.js     estado e regras da refinaria
     saque.js         saqueadores do acampamento (animação, roubo e entrega)
+    correio.js       cartas (escrever, receber, devolver e ler)
     transporte.js    montarias (descarte inteligente e destino inteligente)
     producao.js      produção automática (pedreira, plantação e fazenda)
     construcoes.js   fabricar, colocar, melhorar e destruir (cliente)

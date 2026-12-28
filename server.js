@@ -73,7 +73,7 @@ import {
   MAX_DECORACOES_POR_BLOCO
 } from "./public/js/config.js";
 import {
-  CONSTRUCOES, ITENS, MAX_POR_SLOT, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
+  CONSTRUCOES, ITENS, MAX_POR_SLOT, MAX_CARACTERES_CARTA, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
 } from "./public/js/config.js";
 import {
   acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento,
@@ -930,6 +930,7 @@ function tratarGuardar(ws, msg) {
   if (!Object.hasOwn(ITENS, msg.item) || !Number.isInteger(msg.qtd) || msg.qtd < 1 || msg.qtd > MAX_POR_SLOT) {
     return negar(ws, "Pedido inválido.");
   }
+  if (ITENS[msg.item].naoEmpilha) return negar(ws, "Cartas não podem ser guardadas em armazéns.");
 
   const guardado = guardarNoArmazem(construcao, msg.item, msg.qtd);
   if (guardado === 0) return negar(ws, "O armazém está cheio.");
@@ -953,6 +954,44 @@ function tratarRetirar(ws, msg) {
 }
 
 /**
+ * { tipo: "carta_enviar", para, msg }: o jogador, em pé no PRÓPRIO correio, manda uma carta para a casa de outro
+ * jogador. O servidor só confere e repassa ({ tipo: "carta_recebida", deId, de, msg }); quem recebe a guarda na casa.
+ */
+function textoDaCarta(valor) {
+  return typeof valor === "string" ? valor.trim().slice(0, MAX_CARACTERES_CARTA) : "";
+}
+
+function tratarCartaEnviar(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const correio = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
+  if (!correio || correio.tipo !== "correio" || correio.donoId !== jogador.id) {
+    return negar(ws, "Você precisa estar no seu correio para enviar cartas.");
+  }
+  const destino = sala.jogadores.get(msg.para);
+  if (!destino || destino.id === jogador.id) return negar(ws, "Escolha outro jogador que esteja na sala.");
+  const texto = textoDaCarta(msg.msg);
+  if (!texto) return negar(ws, "Escreva uma mensagem na carta.");
+
+  enviar(destino.ws, { tipo: "carta_recebida", deId: jogador.id, de: jogador.nome, msg: texto });
+  enviar(ws, { tipo: "acao_ok", para: destino.nome });
+}
+
+/**
+ * { tipo: "carta_devolver", para, de, msg }: a casa do destinatário estava cheia; a carta volta ao remetente
+ * ({ tipo: "carta_devolvida", ... }), que a guarda no próprio correio.
+ */
+function tratarCartaDevolver(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+  const remetente = sala.jogadores.get(msg.para);
+  const texto = textoDaCarta(msg.msg);
+  if (!remetente || remetente.id === jogador.id || !texto) return;
+  enviar(remetente.ws, { tipo: "carta_devolvida", deId: remetente.id, de: remetente.nome, msg: texto, recusadaPor: jogador.nome });
+}
+
+/**
  * { tipo: "armazem_deposito", transporte, armazem, itens }: a montaria da "Destino inteligente" (fazenda)
  * chegou a um armazém DO PRÓPRIO jogador. Guarda o que couber e responde com o que foi guardado
  * ({ tipo: "armazem_deposito_resultado", transporte, guardados }); o resto volta com a montaria.
@@ -965,7 +1004,7 @@ function tratarDepositoRemoto(ws, msg) {
   const armazem = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.armazem && c.slots);
   if (armazem) {
     for (const [item, qtd] of Object.entries(msg.itens ?? {})) {
-      if (!Object.hasOwn(ITENS, item) || !Number.isInteger(qtd) || qtd < 1 || qtd > 200) continue;
+      if (!Object.hasOwn(ITENS, item) || ITENS[item].naoEmpilha || !Number.isInteger(qtd) || qtd < 1 || qtd > 200) continue;
       const coube = guardarNoArmazem(armazem, item, qtd);
       if (coube > 0) guardados[item] = coube;
     }
@@ -1206,6 +1245,8 @@ wss.on("connection", (ws) => {
       case "extensao": tratarExtensao(ws, msg); break;
       case "saque_iniciar": tratarSaqueIniciar(ws, msg); break;
       case "armazem_deposito": tratarDepositoRemoto(ws, msg); break;
+      case "carta_enviar": tratarCartaEnviar(ws, msg); break;
+      case "carta_devolver": tratarCartaDevolver(ws, msg); break;
       case "sapato": tratarSapato(ws, msg); break;
       case "pegar_natural": tratarPegarNatural(ws, msg); break;
       case "trocar": tratarTrocar(ws, msg); break;
