@@ -78,7 +78,8 @@ import {
 import {
   acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento,
   chanceDeDestruir, sortearTrocasDoMercador, podeSerSaqueada, sortearUnidadesDoSaque,
-  podeSerAtacada, explorarPossivel, sortearPresente
+  podeSerAtacada, explorarPossivel, sortearPresente, temMelhoria, slotsDaConstrucao,
+  maiorPontoPorUnidadeNoAterro, estaProtegida
 } from "./public/js/regras.js";
 
 /* ============================== CONFIGURAÇÃO ============================== */
@@ -224,7 +225,8 @@ function criarConstrucao(sala, dono, tipo, x, y, nivel = 1) {
     criadaEm: Date.now(),
     x,
     y,
-    nivel
+    nivel,
+    melhorias: [] // ids das melhorias independentes compradas (somem junto com a construção)
   };
 
   if (!sala.construcoes.has(dono.id)) sala.construcoes.set(dono.id, []);
@@ -299,6 +301,22 @@ function gerarEstruturasNaturais(sala) {
       criarEstruturaNatural(sala, tipo, celula.x, celula.y, extras);
     }
   }
+}
+
+/** Cópia da construção para enviar a `jogadorId`: o conteúdo de um cofre só vai para o dono. */
+function visivelPara(construcao, jogadorId) {
+  if (construcao.slots && temMelhoria(construcao, "cofre") && construcao.donoId !== jogadorId) {
+    return { ...construcao, slots: [] };
+  }
+  return construcao;
+}
+
+/** Avisa que o conteúdo de um armazém mudou (se for cofre, só o dono fica sabendo). */
+function transmitirArmazem(sala, construcao) {
+  const mensagem = { tipo: "armazem_atualizado", id: construcao.id, slots: construcao.slots };
+  if (!temMelhoria(construcao, "cofre")) return transmitir(sala, mensagem);
+  const dono = sala.jogadores.get(construcao.donoId);
+  if (dono) enviar(dono.ws, mensagem);
 }
 
 /** Remove a construção da lista do respectivo jogador e do índice por posição. */
@@ -379,35 +397,16 @@ function encerrarPartida(sala) {
 }
 
 /**
- * Escolhe o bloco onde um jogador nasce (e onde ficará a casa dele): o mais perto
- * do centro que seja terra, esteja vazio ("nada") e sem construção. Se não houver,
- * aceita qualquer bloco livre. Devolve null se o mapa não tiver mais espaço.
+ * Escolhe, ao acaso, o bloco onde um jogador nasce (e onde ficará a casa dele). Nunca é rio nem
+ * oceano. Prefere blocos vazios ("nada") e sem construção; se não houver, aceita qualquer bloco
+ * de terra sem construção. Devolve null se o mapa não tiver mais espaço.
  */
 function encontrarBlocoDeNascimento(sala) {
-  const livre = (c) => !sala.construcoesPorPosicao.has(chavePosicao(c.x, c.y));
-  const ideal = (c) => livre(c) && c.conteudo === "nada" && !BIOMAS_SEM_CONSTRUCAO.includes(c.bioma);
-
-  for (const criterio of [ideal, livre]) {
-    for (const celula of celulasPorDistanciaDoCentro(sala)) {
-      if (criterio(celula)) return celula;
-    }
-  }
-  return null;
-}
-
-/** Percorre o mapa em anéis, do centro para as bordas. */
-function* celulasPorDistanciaDoCentro(sala) {
-  const centro = Math.floor(sala.tamanho / 2);
-  for (let raio = 0; raio < sala.tamanho; raio++) {
-    for (let dy = -raio; dy <= raio; dy++) {
-      for (let dx = -raio; dx <= raio; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== raio) continue;
-        const x = centro + dx;
-        const y = centro + dy;
-        if (x >= 0 && y >= 0 && x < sala.tamanho && y < sala.tamanho) yield sala.matriz[y][x];
-      }
-    }
-  }
+  const livre = (c) => !sala.construcoesPorPosicao.has(chavePosicao(c.x, c.y)) && !BIOMAS_SEM_CONSTRUCAO.includes(c.bioma);
+  const candidatos = sala.matriz.flat().filter(livre);
+  const vazios = candidatos.filter((c) => c.conteudo === "nada");
+  const lista = vazios.length ? vazios : candidatos;
+  return lista.length ? lista[Math.floor(Math.random() * lista.length)] : null;
 }
 
 /* ================================ MENSAGENS ================================ */
@@ -526,7 +525,7 @@ function tratarEntrar(ws, msg) {
     meuId: id,
     hostId: sala.hostId,
     jogadores: [...sala.jogadores.values()].map(jogadorPublico),
-    construcoes: obterConstrucoes(sala),
+    construcoes: obterConstrucoes(sala).map((c) => visivelPara(c, id)),
     alteracoes: listarAlteracoes(sala),
     decoracoes: listarDecoracoes(sala),
     pontos: calcularPontos(sala)
@@ -657,19 +656,66 @@ function obterConstrucaoDoJogador(ws) {
   return construcao;
 }
 
-/** Sobe 1 nível da construção do bloco atual (até o último nível definido). */
-function tratarMelhorar(ws) {
+/**
+ * { tipo: "melhorar" }                 sobe 1 nível da construção do bloco atual (até o último nível);
+ * { tipo: "melhorar", melhoria: id }   compra uma melhoria independente (uma vez só por construção).
+ * O custo é cobrado pelo cliente. Os pontos da melhoria passam a valer na hora.
+ */
+function tratarMelhorar(ws, msg = {}) {
   if (!ws.jogador || !ws.sala) return;
   const construcao = obterConstrucaoDoJogador(ws);
   if (!construcao) return;
+  const def = CONSTRUCOES[construcao.tipo];
 
-  if (construcao.nivel >= CONSTRUCOES[construcao.tipo].niveis.length) {
+  if (msg.melhoria !== undefined) {
+    const melhoria = def.melhorias?.find((m) => m.id === msg.melhoria);
+    if (!melhoria) return negar(ws, "Esta construção não tem essa melhoria.");
+    if (temMelhoria(construcao, melhoria.id)) return negar(ws, "Esta melhoria já foi comprada.");
+    if (melhoria.requerConstrucao &&
+        !obterConstrucoes(ws.sala, ws.jogador.id).some((c) => c.tipo === melhoria.requerConstrucao)) {
+      return negar(ws, `Você precisa ter ${CONSTRUCOES[melhoria.requerConstrucao].nome} construído.`);
+    }
+
+    construcao.melhorias.push(melhoria.id);
+    if (melhoria.id === "extensao") construcao.extensaoAtiva = true; // nasce ligada; o dono liga e desliga
+    transmitir(ws.sala, {
+      tipo: "construcao_melhorada", id: construcao.id, nivel: construcao.nivel,
+      melhorias: construcao.melhorias, extensaoAtiva: !!construcao.extensaoAtiva
+    });
+    if (melhoria.id === "cofre") { // quem não é o dono deixa de ver o conteúdo
+      for (const outro of ws.sala.jogadores.values()) {
+        if (outro.id !== construcao.donoId) enviar(outro.ws, { tipo: "armazem_atualizado", id: construcao.id, slots: [] });
+      }
+    }
+    transmitirPontos(ws.sala);
+    return enviar(ws, { tipo: "acao_ok" });
+  }
+
+  if (construcao.nivel >= def.niveis.length) {
     return negar(ws, "Esta construção já está no nível máximo.");
   }
 
   construcao.nivel++;
-  transmitir(ws.sala, { tipo: "construcao_melhorada", id: construcao.id, nivel: construcao.nivel });
+  transmitir(ws.sala, {
+    tipo: "construcao_melhorada", id: construcao.id, nivel: construcao.nivel,
+    melhorias: construcao.melhorias, extensaoAtiva: !!construcao.extensaoAtiva
+  });
   transmitirPontos(ws.sala);
+  enviar(ws, { tipo: "acao_ok" });
+}
+
+/** { tipo: "extensao", ligada }: liga ou desliga a "Extensão inteligente" do armazém do bloco atual. */
+function tratarExtensao(ws, msg) {
+  if (!ws.jogador || !ws.sala) return;
+  const construcao = obterConstrucaoDoJogador(ws);
+  if (!construcao) return;
+  if (!temMelhoria(construcao, "extensao")) return negar(ws, "Este armazém não tem a Extensão inteligente.");
+
+  construcao.extensaoAtiva = msg.ligada === true;
+  transmitir(ws.sala, {
+    tipo: "construcao_melhorada", id: construcao.id, nivel: construcao.nivel,
+    melhorias: construcao.melhorias, extensaoAtiva: construcao.extensaoAtiva
+  });
   enviar(ws, { tipo: "acao_ok" });
 }
 
@@ -783,7 +829,7 @@ function transmitirDecoracoes(sala, x, y) {
 }
 
 /** Pontos da missão "Feliz Natal" (habilidade): decorar uma árvore natalina com um presente, uma vez por jogador. */
-const PONTOS_FELIZ_NATAL = 5;
+const PONTOS_FELIZ_NATAL = 50;
 
 /** { tipo: "decorar", item }: coloca uma decoração no bloco do jogador. */
 function tratarDecorar(ws, msg) {
@@ -830,16 +876,37 @@ function tratarColetarDecoracao(ws, msg) {
 
 /* ===================== ARMAZÉM (USADO POR TODOS) ===================== */
 
-/** O armazém compartilhado do bloco atual do jogador (de qualquer dono), ou null. */
-function obterArmazemDoBloco(ws) {
+/**
+ * O armazém que o pedido usa, ou null (já nega o pedido):
+ *   • com `msg.armazem` (id): um armazém do PRÓPRIO jogador com a Extensão inteligente ligada, de qualquer lugar;
+ *   • sem id: o armazém do bloco atual (de qualquer dono, menos cofre de outro jogador).
+ */
+function obterArmazemDoPedido(ws, msg) {
   const { jogador, sala } = ws;
+  if (msg.armazem !== undefined) {
+    const remoto = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.armazem);
+    if (!remoto?.slots || !temMelhoria(remoto, "extensao") || !remoto.extensaoAtiva) {
+      negar(ws, "Este armazém não está disponível pela Extensão inteligente.");
+      return null;
+    }
+    return remoto;
+  }
+
   const construcao = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
-  return construcao && CONSTRUCOES[construcao.tipo].compartilhado ? construcao : null;
+  if (!construcao || !CONSTRUCOES[construcao.tipo].compartilhado) {
+    negar(ws, "Não há armazém neste bloco.");
+    return null;
+  }
+  if (temMelhoria(construcao, "cofre") && construcao.donoId !== jogador.id) {
+    negar(ws, `Este armazém é um cofre de ${construcao.donoNome}: só o dono pode usar.`);
+    return null;
+  }
+  return construcao;
 }
 
 /** Guarda `qtd` de `item` no armazém (completa pilhas iguais antes de abrir espaço novo). Devolve quanto coube. */
 function guardarNoArmazem(construcao, item, qtd) {
-  const capacidade = CONSTRUCOES[construcao.tipo].niveis[construcao.nivel - 1].slots;
+  const capacidade = slotsDaConstrucao(construcao);
   let restante = qtd;
   for (const slot of construcao.slots) {
     if (slot.item !== item || restante <= 0) continue;
@@ -858,8 +925,8 @@ function guardarNoArmazem(construcao, item, qtd) {
 /** { tipo: "guardar", item, qtd }: o jogador põe itens no armazém em que está. */
 function tratarGuardar(ws, msg) {
   if (!ws.jogador || !ws.sala) return;
-  const construcao = obterArmazemDoBloco(ws);
-  if (!construcao) return negar(ws, "Não há armazém neste bloco.");
+  const construcao = obterArmazemDoPedido(ws, msg);
+  if (!construcao) return;
   if (!Object.hasOwn(ITENS, msg.item) || !Number.isInteger(msg.qtd) || msg.qtd < 1 || msg.qtd > MAX_POR_SLOT) {
     return negar(ws, "Pedido inválido.");
   }
@@ -867,22 +934,44 @@ function tratarGuardar(ws, msg) {
   const guardado = guardarNoArmazem(construcao, msg.item, msg.qtd);
   if (guardado === 0) return negar(ws, "O armazém está cheio.");
 
-  transmitir(ws.sala, { tipo: "armazem_atualizado", id: construcao.id, slots: construcao.slots });
+  transmitirArmazem(ws.sala, construcao);
   enviar(ws, { tipo: "acao_ok", qtd: guardado });
 }
 
 /** { tipo: "retirar", indice }: o jogador leva um espaço inteiro do armazém. */
 function tratarRetirar(ws, msg) {
   if (!ws.jogador || !ws.sala) return;
-  const construcao = obterArmazemDoBloco(ws);
-  if (!construcao) return negar(ws, "Não há armazém neste bloco.");
+  const construcao = obterArmazemDoPedido(ws, msg);
+  if (!construcao) return;
 
   const slot = Number.isInteger(msg.indice) ? construcao.slots[msg.indice] : null;
   if (!slot) return negar(ws, "Este espaço já está vazio.");
 
   construcao.slots.splice(msg.indice, 1);
-  transmitir(ws.sala, { tipo: "armazem_atualizado", id: construcao.id, slots: construcao.slots });
+  transmitirArmazem(ws.sala, construcao);
   enviar(ws, { tipo: "acao_ok", item: slot.item, qtd: slot.qtd });
+}
+
+/**
+ * { tipo: "armazem_deposito", transporte, armazem, itens }: a montaria da "Destino inteligente" (fazenda)
+ * chegou a um armazém DO PRÓPRIO jogador. Guarda o que couber e responde com o que foi guardado
+ * ({ tipo: "armazem_deposito_resultado", transporte, guardados }); o resto volta com a montaria.
+ */
+function tratarDepositoRemoto(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const guardados = {};
+  const armazem = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.armazem && c.slots);
+  if (armazem) {
+    for (const [item, qtd] of Object.entries(msg.itens ?? {})) {
+      if (!Object.hasOwn(ITENS, item) || !Number.isInteger(qtd) || qtd < 1 || qtd > 200) continue;
+      const coube = guardarNoArmazem(armazem, item, qtd);
+      if (coube > 0) guardados[item] = coube;
+    }
+    if (Object.keys(guardados).length) transmitirArmazem(sala, armazem);
+  }
+  enviar(ws, { tipo: "armazem_deposito_resultado", transporte: msg.transporte, guardados });
 }
 
 /**
@@ -899,7 +988,7 @@ function tratarAterro(ws, msg) {
   if (!construcao) return;
 
   const def = CONSTRUCOES.aterro;
-  const maximo = def.niveis[0].slots * MAX_POR_SLOT * def.aterro.pontosPorUnidade;
+  const maximo = slotsDaConstrucao(construcao) * MAX_POR_SLOT * maiorPontoPorUnidadeNoAterro();
   const agora = Date.now();
   const minimo = def.aterro.intervaloSeg * 1000 - 5000; // folga de 5s para atrasos
   if (!Number.isInteger(msg.pontos) || msg.pontos < 0 || msg.pontos > maximo) return;
@@ -930,6 +1019,31 @@ function retirarUnidadesDoArmazem(construcao, itens) {
 }
 
 /**
+ * { tipo: "saque_iniciar", acampamento, alvo, missao }: o jogador quer ENVIAR saqueadores ou guerreiros.
+ * É aqui que vale a "Proteção contra roubos": um alvo protegido não pode ser escolhido. Se a proteção
+ * for comprada depois que a missão partiu, a missão em andamento não é afetada (ela já foi autorizada).
+ */
+function tratarSaqueIniciar(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+
+  const meuAcampamento = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.acampamento && c.tipo === "acampamento");
+  const alvo = obterConstrucoes(sala).find((c) => c.id === msg.alvo);
+  if (!meuAcampamento || !alvo || alvo.donoId === jogador.id) return negar(ws, "Alvo inválido.");
+  if (msg.missao !== "saqueadores" && msg.missao !== "guerreiros") return negar(ws, "Missão inválida.");
+
+  if (estaProtegida(alvo)) return negar(ws, "Esta construção tem Proteção contra roubos e não pode ser alvo.");
+  const possivel = msg.missao === "guerreiros"
+    ? podeSerAtacada(alvo, sala.matriz[alvo.y][alvo.x].bioma)
+    : podeSerSaqueada(alvo);
+  if (!possivel) return negar(ws, "Esta construção não pode ser alvo desta missão.");
+
+  sala.missoesAutorizadas ??= new Set();
+  sala.missoesAutorizadas.add(`${jogador.id}:${msg.acampamento}:${msg.alvo}:${msg.missao}`);
+  enviar(ws, { tipo: "acao_ok" });
+}
+
+/**
  * { tipo: "saque", acampamento, alvo, missao }: os saqueadores (ou os guerreiros, com missao "guerreiros")
  * de um acampamento do jogador chegaram ao alvo.
  * A chance de sucesso é sorteada AQUI, na hora do roubo. Se falhar, nada é roubado. Se der certo:
@@ -949,6 +1063,10 @@ function tratarSaque(ws, msg) {
   const alvo = obterConstrucoes(sala).find((c) => c.id === msg.alvo);
   if (!meuAcampamento || !alvo || alvo.donoId === jogador.id) return responder(false);
 
+  // Só chega ao alvo uma missão que partiu autorizada (ver "saque_iniciar")
+  const autorizacao = `${jogador.id}:${msg.acampamento}:${msg.alvo}:${msg.missao}`;
+  if (!sala.missoesAutorizadas?.delete(autorizacao)) return responder(false);
+
   if (msg.missao === "guerreiros") return tratarAtaque(sala, alvo, responder);
 
   if (!podeSerSaqueada(alvo)) return responder(false);
@@ -957,7 +1075,7 @@ function tratarSaque(ws, msg) {
   if (CONSTRUCOES[alvo.tipo].compartilhado) {
     const itens = sortearUnidadesDoSaque(alvo.slots, SAQUE.maxUnidades);
     retirarUnidadesDoArmazem(alvo, itens);
-    transmitir(sala, { tipo: "armazem_atualizado", id: alvo.id, slots: alvo.slots });
+    transmitirArmazem(sala, alvo);
     return responder(true, itens);
   }
 
@@ -1084,7 +1202,10 @@ wss.on("connection", (ws) => {
       case "mover": tratarMover(ws, msg); break;
       case "construir": tratarConstruir(ws, msg); break;
       case "coletar": tratarColetar(ws, msg); break;
-      case "melhorar": tratarMelhorar(ws); break;
+      case "melhorar": tratarMelhorar(ws, msg); break;
+      case "extensao": tratarExtensao(ws, msg); break;
+      case "saque_iniciar": tratarSaqueIniciar(ws, msg); break;
+      case "armazem_deposito": tratarDepositoRemoto(ws, msg); break;
       case "sapato": tratarSapato(ws, msg); break;
       case "pegar_natural": tratarPegarNatural(ws, msg); break;
       case "trocar": tratarTrocar(ws, msg); break;

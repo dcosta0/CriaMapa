@@ -219,10 +219,12 @@ export function atualizarNatural(id, dados) {
   if (construcao) Object.assign(construcao, dados);
 }
 
-export function melhorarConstrucao(id, nivel) {
+export function melhorarConstrucao(id, nivel, melhorias = null, extensaoAtiva = false) {
   const construcao = obterConstrucaoPorId(id);
   if (!construcao) return;
   construcao.nivel = nivel;
+  if (melhorias) construcao.melhorias = [...melhorias];
+  construcao.extensaoAtiva = !!extensaoAtiva;
   renderizarGrade();
 }
 

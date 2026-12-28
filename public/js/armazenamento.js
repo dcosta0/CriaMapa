@@ -10,7 +10,8 @@
 
 import { CONSTRUCOES } from "./config.js";
 import { inventarioJogador, obterArmazenamento, desenharSlots, definirAoClicarSlot } from "./inventario.js";
-import { obterBlocoAtual, obterMeuId } from "./jogo.js";
+import { obterBlocoAtual, obterMeuId, obterConstrucoes } from "./jogo.js";
+import { slotsDaConstrucao, ehSoColeta, temMelhoria } from "./regras.js";
 import { obterRefinaria, espacoParaItem, processar } from "./refinaria.js";
 import { estaAguardando, solicitarAoServidor } from "./construcoes.js";
 import { normalizarEspacoTemporario } from "./producao.js";
@@ -19,6 +20,7 @@ import { mostrarToast } from "./ui.js";
 const elAba = document.getElementById("abaArmazenamento");
 const elTitulo = document.getElementById("armazenamentoTitulo");
 const elSlots = document.getElementById("armazenamento");
+const elExtensoes = document.getElementById("extensoes");
 
 /** Move o slot `indice` de `origem` para `destino`, avisando se não coube. */
 function transferir(origem, destino, indice) {
@@ -31,24 +33,24 @@ function transferir(origem, destino, indice) {
 /* ------------------------- Armazém (compartilhado) ------------------------- */
 
 /** Clicou num item do inventário: o servidor guarda no armazém e o cliente tira do inventário. */
-function guardarNoArmazem(indice) {
+function guardarNoArmazem(indice, idRemoto = undefined) {
   if (estaAguardando()) return;
   const slot = inventarioJogador.slots[indice];
   if (!slot) return;
   const { item, qtd } = slot;
-  solicitarAoServidor({ tipo: "guardar", item, qtd }, (resp) => {
+  solicitarAoServidor({ tipo: "guardar", item, qtd, ...(idRemoto !== undefined && { armazem: idRemoto }) }, (resp) => {
     inventarioJogador.remover(item, resp.qtd);
     if (resp.qtd < qtd) mostrarToast("📭 Só coube parte dos itens no armazém.");
   });
 }
 
 /** Clicou num espaço do armazém: o servidor entrega o espaço inteiro e o cliente o guarda no inventário. */
-function retirarDoArmazem(construcao, indice) {
+function retirarDoArmazem(construcao, indice, remoto = false) {
   if (estaAguardando()) return;
   const slot = construcao.slots[indice];
   if (!slot) return;
   if (!inventarioJogador.cabe(slot.item, slot.qtd)) return mostrarToast("🎒 Inventário sem espaço.");
-  solicitarAoServidor({ tipo: "retirar", indice }, (resp) => {
+  solicitarAoServidor({ tipo: "retirar", indice, ...(remoto && { armazem: construcao.id }) }, (resp) => {
     inventarioJogador.adicionar(resp.item, resp.qtd);
   });
 }
@@ -56,13 +58,14 @@ function retirarDoArmazem(construcao, indice) {
 /** Mostra o armazém do bloco (de qualquer dono). */
 function mostrarArmazem(construcao) {
   const def = CONSTRUCOES[construcao.tipo];
-  const capacidade = def.niveis[construcao.nivel - 1].slots;
+  const capacidade = slotsDaConstrucao(construcao);
   const dono = construcao.donoId === obterMeuId() ? "(seu)" : `de ${construcao.donoNome}`;
+  const cofre = temMelhoria(construcao, "cofre");
 
   elAba.hidden = false;
   elTitulo.textContent =
-    `${def.icone} Armazenamento — ${def.nome} ${dono} (nível ${construcao.nivel}) · ` +
-    `${construcao.slots.length}/${capacidade} espaços · todos podem usar`;
+    `${cofre ? "🔐" : def.icone} ${cofre ? "Cofre" : "Armazenamento"} — ${def.nome} ${dono} (nível ${construcao.nivel}) · ` +
+    `${construcao.slots.length}/${capacidade} espaços · ${cofre ? "só o dono usa" : "todos podem usar"}`;
 
   elSlots.classList.remove("refinaria");
   desenharSlots(elSlots, { capacidade, slots: construcao.slots }, (indice) => retirarDoArmazem(construcao, indice));
@@ -125,11 +128,56 @@ function desenharRefinaria(refinaria) {
   elSlots.replaceChildren(...grupos, potencia);
 }
 
+/* ----------------------- Extensão inteligente (armazém no inventário) ----------------------- */
+
+/** Armazéns do jogador com a "Extensão inteligente" ligada. */
+function armazensDaExtensao() {
+  return obterConstrucoes(obterMeuId()).filter((c) => c.slots && temMelhoria(c, "extensao") && c.extensaoAtiva);
+}
+
+/** Clicou num item do inventário longe de qualquer armazenamento: guarda no primeiro armazém da extensão com espaço. */
+function guardarNaExtensao(indice) {
+  const slot = inventarioJogador.slots[indice];
+  const alvo = armazensDaExtensao().find((c) =>
+    c.slots.length < slotsDaConstrucao(c) || c.slots.some((s) => s.item === slot?.item && s.qtd < 20));
+  if (!alvo) return mostrarToast("📭 Os armazéns da extensão estão cheios.");
+  guardarNoArmazem(indice, alvo.id);
+}
+
+/** Desenha, abaixo do inventário, o conteúdo de cada armazém com a extensão ligada. */
+function desenharExtensoes() {
+  const armazens = armazensDaExtensao();
+  elExtensoes.hidden = armazens.length === 0;
+
+  const blocos = armazens.map((armazem) => {
+    const titulo = document.createElement("p");
+    titulo.classList.add("aba-contexto");
+    titulo.textContent =
+      `📡 Armazém (${armazem.x}, ${armazem.y}) · ${armazem.slots.length}/${slotsDaConstrucao(armazem)} espaços · ` +
+      "clique num item para pegá-lo; clique num item do inventário para guardar";
+    const slots = document.createElement("div");
+    slots.classList.add("inventario");
+    desenharSlots(slots, { capacidade: slotsDaConstrucao(armazem), slots: armazem.slots }, (indice) => retirarDoArmazem(armazem, indice, true));
+    const bloco = document.createElement("div");
+    bloco.append(titulo, slots);
+    return bloco;
+  });
+  elExtensoes.replaceChildren(...blocos);
+}
+
 /** Mostra ou esconde o painel conforme o bloco atual e redesenha os espaços. */
 export function atualizarArmazenamento() {
   const bloco = obterBlocoAtual();
   const construcao = bloco?.construcao;
   const ehMinha = construcao && construcao.donoId === obterMeuId();
+  desenharExtensoes();
+  const temExtensao = armazensDaExtensao().length > 0;
+
+  const ehCofreAlheio = construcao && temMelhoria(construcao, "cofre") && !ehMinha;
+  if (ehCofreAlheio) {
+    elAba.hidden = true;
+    return definirAoClicarSlot(temExtensao ? guardarNaExtensao : null);
+  }
 
   if (construcao?.slots && CONSTRUCOES[construcao.tipo].compartilhado) {
     return mostrarArmazem(construcao);
@@ -149,18 +197,18 @@ export function atualizarArmazenamento() {
 
   if (!inventario) {
     elAba.hidden = true;
-    definirAoClicarSlot(null);
+    definirAoClicarSlot(temExtensao ? guardarNaExtensao : null);
     return;
   }
 
   const def = CONSTRUCOES[construcao.tipo];
   elAba.hidden = false;
   elTitulo.textContent =
-    `${def.icone} ${def.soColeta ? "Coleta" : "Armazenamento"} — ${def.nome} (nível ${construcao.nivel}) · ` +
+    `${def.icone} ${ehSoColeta(construcao) ? "Coleta" : "Armazenamento"} — ${def.nome} (nível ${construcao.nivel}) · ` +
     `${inventario.slots.length}/${inventario.capacidade} espaços`;
 
   elSlots.classList.remove("refinaria");
   desenharSlots(elSlots, inventario, (indice) => transferir(inventario, inventarioJogador, indice));
   // Construções "só de coleta" (fazenda, acampamento): o jogador não guarda itens nelas
-  definirAoClicarSlot(def.soColeta ? null : (indice) => transferir(inventarioJogador, inventario, indice));
+  definirAoClicarSlot(ehSoColeta(construcao) ? null : (indice) => transferir(inventarioJogador, inventario, indice));
 }

@@ -91,10 +91,64 @@ export function nivelInicial(tipo, celula) {
 
 /* ================================== 3. PONTOS ================================== */
 
-/** Pontos que uma construção vale agora (depende do nível). */
+/** Pontos que uma construção vale agora: o do nível + o de cada melhoria independente comprada. */
 export function pontosDaConstrucao(construcao) {
-  return CONSTRUCOES[construcao.tipo].niveis[construcao.nivel - 1]?.pontos ?? 0;
+  const def = CONSTRUCOES[construcao.tipo];
+  const doNivel = def.niveis[construcao.nivel - 1]?.pontos ?? 0;
+  return doNivel + melhoriasAplicadas(construcao).reduce((soma, m) => soma + (m.pontos ?? 0), 0);
 }
+
+/* ======================= MELHORIAS INDEPENDENTES ======================= */
+
+/** A construção já tem a melhoria `id`? */
+export function temMelhoria(construcao, id) {
+  return !!construcao?.melhorias?.includes(id);
+}
+
+/** Definições (de CONSTRUCOES.<tipo>.melhorias) das melhorias que a construção já comprou. */
+export function melhoriasAplicadas(construcao) {
+  const lista = CONSTRUCOES[construcao.tipo]?.melhorias ?? [];
+  return lista.filter((m) => temMelhoria(construcao, m.id));
+}
+
+/** Quantos espaços de armazenamento a construção tem (nível + melhorias que ampliam ou criam espaços). */
+export function slotsDaConstrucao(construcao) {
+  const base = CONSTRUCOES[construcao.tipo].niveis[construcao.nivel - 1]?.slots ?? 0;
+  return melhoriasAplicadas(construcao).reduce((maior, m) => Math.max(maior, m.slots ?? 0), base);
+}
+
+/** O armazenamento só serve para coletar (o jogador não guarda itens nele)? */
+export function ehSoColeta(construcao) {
+  return !!CONSTRUCOES[construcao.tipo].soColeta || melhoriasAplicadas(construcao).some((m) => m.soColeta);
+}
+
+/**
+ * O que a construção produz sozinha agora: { producao, intervaloSeg } ou null.
+ * Uma melhoria com `producao` pode trocar o que é produzido (rotação da plantação) ou criar a
+ * produção (pescaria do porto, que traz o próprio `intervaloSeg`).
+ */
+export function producaoAtiva(construcao) {
+  const def = CONSTRUCOES[construcao.tipo];
+  const nivel = def.niveis[construcao.nivel - 1];
+  const daMelhoria = melhoriasAplicadas(construcao).find((m) => m.producao);
+  const producao = daMelhoria?.producao ?? def.producao;
+  if (!producao) return null;
+  return { producao, intervaloSeg: daMelhoria?.intervaloSeg ?? nivel?.intervaloSeg };
+}
+
+/** Pontos de uma unidade destruída no aterro (a reciclagem valoriza alguns itens). */
+export function pontosPorUnidadeNoAterro(construcao, item) {
+  const cfg = CONSTRUCOES.aterro.aterro;
+  if (cfg.semPontos.includes(item)) return 0;
+  const reciclagem = melhoriasAplicadas(construcao).find((m) => m.reciclagem)?.reciclagem;
+  return reciclagem?.[item] ?? cfg.pontosPorUnidade;
+}
+
+/** Maior valor possível de uma unidade no aterro (usado pelo servidor para conferir os pontos). */
+export const maiorPontoPorUnidadeNoAterro = () => Math.max(
+  CONSTRUCOES.aterro.aterro.pontosPorUnidade,
+  ...CONSTRUCOES.aterro.melhorias.flatMap((m) => Object.values(m.reciclagem ?? {}))
+);
 
 /** Soma dos pontos de uma lista de construções. */
 export function somarPontos(construcoes) {
@@ -177,7 +231,12 @@ export function sortearRaro() {
 export function podeSerSaqueada(construcao) {
   if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
   const def = CONSTRUCOES[construcao.tipo];
-  return !!def && !def.refinaria && !!def.niveis?.[0]?.slots;
+  return !!def && !def.refinaria && slotsDaConstrucao(construcao) > 0;
+}
+
+/** A construção tem "Proteção contra roubos"? (vale só para missões que PARTEM depois da melhoria) */
+export function estaProtegida(construcao) {
+  return temMelhoria(construcao, "protecao");
 }
 
 /**
@@ -216,9 +275,13 @@ export function podeSerAtacada(construcao, bioma) {
 
 /* ============================== EXPLORADORES ============================== */
 
-/** Os exploradores conseguem coletar este conteúdo neste bioma? (pedra em qualquer um; árvore e animais onde existem as ações de cortar e caçar) */
+/**
+ * Os exploradores conseguem coletar este conteúdo neste bioma? (pedra em qualquer um; árvore e animais
+ * onde existem as ações de cortar e caçar; no deserto a "árvore" é um cacto, que eles também coletam)
+ */
 export function explorarPossivel(conteudo, bioma) {
   if (conteudo === "pedra") return true;
+  if (conteudo === "arvore" && bioma === "DESERTO") return true;
   const id = conteudo === "arvore" ? "cortar_arvore" : conteudo === "animais" ? "cacar" : null;
   return !!id && ACOES_COLETA.find((a) => a.id === id).biomas.includes(bioma);
 }
@@ -245,13 +308,13 @@ export function sortearGanhosDoExplorador(conteudo, bioma) {
   const somar = (item, qtd) => { ganhos[item] = (ganhos[item] || 0) + qtd; };
 
   if (conteudo === "pedra") {
-    // Cada golpe de picareta rende TODAS as linhas de EXPLORADORES.pedra (min 0 = às vezes nada)
+    // Cada golpe sorteia como se o jogador quebrasse a pedra (mesmas chances de cobre, carvão, ferro e raros)
+    const picareta = ACOES_COLETA.find((a) => a.id === "minerar_pedra");
     for (let i = 0; i < EXPLORADORES.picaretadas; i++) {
-      for (const linha of EXPLORADORES.pedra) {
-        const qtd = sortearInteiro(linha.min, linha.max);
-        if (qtd > 0) somar(linha.item, qtd);
-      }
+      for (const [item, qtd] of Object.entries(sortearGanhosDaAcao(picareta))) somar(item, qtd);
     }
+  } else if (conteudo === "arvore" && bioma === "DESERTO") {
+    for (const linha of EXPLORADORES.cacto) somar(linha.item, sortearInteiro(linha.min, linha.max));
   } else if (conteudo === "arvore") {
     const linha = EXPLORADORES.arvore[Math.floor(Math.random() * EXPLORADORES.arvore.length)];
     somar(linha.item, sortearInteiro(linha.min, linha.max));

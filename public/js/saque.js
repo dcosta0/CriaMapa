@@ -16,8 +16,9 @@
 
 import { SAQUE, GUERREIROS, EXPLORADORES, ITENS, CONSTRUCOES } from "./config.js";
 import {
-  podeSerSaqueada, podeSerAtacada, sortearUnidadesDoSaque, sortearGanhosDoExplorador, etapasDeExploracao
+  podeSerSaqueada, podeSerAtacada, estaProtegida, sortearUnidadesDoSaque, sortearGanhosDoExplorador, etapasDeExploracao
 } from "./regras.js";
+import { montarCaminho, listarViagens } from "./transporte.js";
 import {
   obterConstrucoes, obterConstrucaoPorId, obterConstrucaoNaPosicao, obterCelula, obterTamanhoMapa,
   obterMeuId, renderizarGrade, definirProvedorDeSaqueadores
@@ -55,7 +56,7 @@ export function inicializarSaque({ enviar: aoEnviar, aoAtualizar: callback }) {
 export function alvosPossiveis(tipo) {
   const meuId = obterMeuId();
   return obterConstrucoes().filter((c) => {
-    if (c.donoId === meuId) return false;
+    if (c.donoId === meuId || estaProtegida(c)) return false; // "Proteção contra roubos" tira a construção do menu
     return tipo === "guerreiros" ? podeSerAtacada(c, obterCelula(c.x, c.y)?.bioma) : podeSerSaqueada(c);
   });
 }
@@ -90,12 +91,13 @@ export function descreverMissao(idAcampamento) {
 
 /** Bonecos a desenhar no mapa: [{ x, y, icone }]. */
 function listarBonecos() {
+  const montarias = listarViagens(); // montarias das melhorias de transporte também aparecem no mapa
   return [...missoes.values()].map((m) => {
     const carregando = m.fase === "volta" && (
       m.tipo === "exploradores" ? unidades(m.ganhos) > 0 : m.tipo === "saqueadores" && unidades(m.resultado?.itens) > 0
     );
     return { ...m.caminho[m.passo], icone: MISSOES[m.tipo].icone + (carregando ? "💰" : "") };
-  });
+  }).concat(montarias);
 }
 
 function unidades(itens) {
@@ -103,15 +105,6 @@ function unidades(itens) {
 }
 
 /* ================================== TRAJETO ================================== */
-
-/** Blocos de `de` até `ate`: anda na horizontal e depois na vertical (o primeiro bloco é `de`). */
-function montarCaminho(de, ate) {
-  const caminho = [{ x: de.x, y: de.y }];
-  let { x, y } = de;
-  while (x !== ate.x) { x += Math.sign(ate.x - x); caminho.push({ x, y }); }
-  while (y !== ate.y) { y += Math.sign(ate.y - y); caminho.push({ x, y }); }
-  return caminho;
-}
 
 /**
  * Percurso dos exploradores: sai do acampamento e passa pelos blocos de cada etapa

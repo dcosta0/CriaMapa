@@ -23,6 +23,8 @@ import { CONSTRUCOES } from "./config.js";
 import { sortearInteiro } from "./util.js";
 import { estaAtivo, obterConstrucoes, obterMeuId } from "./jogo.js";
 import { obterArmazenamento } from "./inventario.js";
+import { producaoAtiva, slotsDaConstrucao, melhoriasAplicadas, pontosPorUnidadeNoAterro } from "./regras.js";
+import { verificarTransporte } from "./transporte.js";
 
 const LIMITE_DE_RECUPERACAO = 60; // máximo de itens recuperados de uma vez (aba muito tempo parada)
 
@@ -84,30 +86,31 @@ export function sortearProducao(producao) {
  * é o Inventario dela.
  */
 export function normalizarEspacoTemporario(construcao, armazenamento) {
-  const fixos = CONSTRUCOES[construcao.tipo].niveis[construcao.nivel - 1].slots;
+  const fixos = slotsDaConstrucao(construcao);
   if (armazenamento.capacidade > fixos && armazenamento.slots.length <= fixos) {
     armazenamento.capacidade = fixos;
   }
 }
 
 /** Produz o que estiver atrasado em uma construção com `producao`. */
-function produzirConstrucao(construcao, def, agora) {
+function produzirConstrucao(construcao, producaoDaConstrucao, agora) {
   const armazenamento = obterArmazenamento(construcao.id);
   if (!armazenamento) return;
   normalizarEspacoTemporario(construcao, armazenamento);
 
-  const nivel = def.niveis[construcao.nivel - 1];
-  const intervalo = nivel.intervaloSeg * 1000;
+  const { producao, intervaloSeg } = producaoDaConstrucao;
+  const fixos = slotsDaConstrucao(construcao);
+  const intervalo = intervaloSeg * 1000;
 
   // Primeiro contato começa um ciclo novo; melhorar encurta o ciclo em andamento
   let alvo = Math.min(proximoCiclo.get(construcao.id) ?? agora + intervalo, agora + intervalo);
 
   for (let i = 0; agora >= alvo && i < LIMITE_DE_RECUPERACAO; i++) {
-    const { item, qtd } = sortearProducao(def.producao);
+    const { item, qtd } = sortearProducao(producao);
 
     // Poeira nunca é perdida: se os espaços fixos estão cheios, abre um temporário
     if (item === "poeira" && !armazenamento.cabe(item, 1)) {
-      armazenamento.capacidade = nivel.slots + 1;
+      armazenamento.capacidade = fixos + 1;
     }
 
     if (armazenamento.cabe(item, 1)) {
@@ -127,15 +130,15 @@ function produzirConstrucao(construcao, def, agora) {
  * Apaga, recursivamente, todos os itens guardados: remove o primeiro espaço, soma os pontos
  * e se chama de novo; para quando não sobra nenhum item. Devolve { pontos, unidades }.
  */
-export function esvaziarAterro(armazenamento, config) {
+export function esvaziarAterro(armazenamento, construcao) {
   const slot = armazenamento.slots[0];
   if (!slot) return { pontos: 0, unidades: 0 };
 
   const { item, qtd } = slot;
   armazenamento.remover(item, qtd);
-  const pontos = config.semPontos.includes(item) ? 0 : qtd * config.pontosPorUnidade;
+  const pontos = qtd * pontosPorUnidadeNoAterro(construcao, item); // a "Reciclagem" valoriza itens raros
 
-  const resto = esvaziarAterro(armazenamento, config);
+  const resto = esvaziarAterro(armazenamento, construcao);
   return { pontos: pontos + resto.pontos, unidades: qtd + resto.unidades };
 }
 
@@ -149,7 +152,7 @@ function limparAterro(construcao, def, agora) {
   if (agora < alvo) return proximoCiclo.set(construcao.id, alvo);
 
   proximoCiclo.set(construcao.id, agora + intervalo);
-  const { pontos, unidades } = esvaziarAterro(armazenamento, def.aterro);
+  const { pontos, unidades } = esvaziarAterro(armazenamento, construcao);
   if (unidades > 0) aoDestruirNoAterro(construcao.id, pontos, unidades);
 }
 
@@ -163,7 +166,12 @@ export function produzir(agora = Date.now()) {
 
   for (const construcao of obterConstrucoes(obterMeuId())) {
     const def = CONSTRUCOES[construcao.tipo];
-    if (def.producao) produzirConstrucao(construcao, def, agora);
+    const producao = producaoAtiva(construcao);
+    if (producao) produzirConstrucao(construcao, producao, agora);
     else if (def.aterro) limparAterro(construcao, def, agora);
+
+    // Melhorias de transporte (descarte da pedreira, destino da fazenda): a montaria parte a cada 1 min
+    const transporte = melhoriasAplicadas(construcao).find((m) => m.transporte);
+    if (transporte) verificarTransporte(construcao, transporte, agora);
   }
 }

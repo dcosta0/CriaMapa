@@ -289,7 +289,13 @@ export const PESCA_OCEANO = {
  *   soColeta        true = o armazenamento só serve para COLETAR (o jogador não guarda itens nele)
  *   acampamento     { servicos: [{ custo }] } — opções de fabricar o item "serviço" (ver SAQUE, GUERREIROS e EXPLORADORES)
  *   aterro          { intervaloSeg, pontosPorUnidade, semPontos } — destrói o conteúdo e rende pontos
- *   semMelhoria     true = não tem opção de melhorar
+ *   semMelhoria     true = não tem opção de subir de nível (as `melhorias` abaixo continuam valendo)
+ *   nomeNivel       nome do botão que sobe de nível (ex.: "Melhorar produção"); padrão "Melhorar"
+ *   melhorias       melhorias INDEPENDENTES: ações liberadas assim que a construção é colocada, cada uma
+ *                   comprada uma vez e que dá pontos. Cada uma: { id, nome, icone, custo, pontos, descricao,
+ *                   requerConstrucao?, slots?, soColeta?, producao?, intervaloSeg?, transporte?, destino?,
+ *                   potenciaX2?, reciclagem? } — os efeitos estão em regras.js, producao.js e transporte.js.
+ *                   Ao destruir a construção (ou ela ser atacada) as melhorias se perdem.
  *   niveis          lista de níveis; niveis[0] é o básico:
  *       pontos      pontos que a construção vale NESSE nível (subir de nível soma a diferença)
  *       custo       materiais para SUBIR até esse nível
@@ -304,25 +310,41 @@ export const CONSTRUCOES = {
     descricao: "Sua base: guarda itens, fabrica ferramentas e construções.",
     niveis: [
       { slots: 12, pontos: 0 },
-      { slots: 20, pontos: 5,  custo: { madeira: 10, pedra: 5 } },
-      { slots: 30, pontos: 12, custo: { madeira: 20, pedra: 15 } },
-      { slots: 40, pontos: 25, custo: { madeira: 30, pedra: 30, pedra_rara: 1 } }
+      { slots: 20, pontos: 50,  custo: { madeira: 10, pedra: 5 } },
+      { slots: 30, pontos: 120, custo: { madeira: 20, pedra: 15 } },
+      { slots: 40, pontos: 250, custo: { madeira: 30, pedra: 30, pedra_rara: 1 } }
     ]
   },
   bau: {
     nome: "Armazém", icone: "📦", destruivel: true, item: "bau",
     compartilhado: true, // o conteúdo fica no servidor e qualquer jogador pode guardar e retirar itens
     descricao: "Armazenamento extra em qualquer bloco vazio.",
+    nomeNivel: "Melhorar armazenamento",
+    melhorias: [
+      { id: "cofre", nome: "Cofre", icone: "🔐", custo: { cadeado: 1 }, pontos: 30, descricao: "Só você pode acessar este armazém." },
+      { id: "extensao", nome: "Extensão inteligente", icone: "📡", custo: { wifi: 1 }, pontos: 40,
+        descricao: "O conteúdo do armazém aparece sempre no seu inventário (dá para ligar e desligar)." },
+      { id: "protecao", nome: "Proteção contra roubos", icone: "🛡️", custo: { engrenagem: 1, cadeado: 1 }, pontos: 50,
+        descricao: "Acampamentos de outros jogadores não podem mais saquear nem destruir este armazém." }
+    ],
     niveis: [
-      { slots: 8,  pontos: 1 },
-      { slots: 14, pontos: 2, custo: { madeira: 8, pedra: 4 } },
-      { slots: 20, pontos: 4, custo: { madeira: 12, pedra: 10 } }
+      { slots: 8,  pontos: 10 },
+      { slots: 14, pontos: 20, custo: { madeira: 8, pedra: 4 } },
+      { slots: 20, pontos: 40, custo: { madeira: 12, pedra: 10 } }
     ]
   },
   pedreira: {
     nome: "Pedreira", icone: "⛰️", destruivel: true, item: "pedreira",
     descricao: "Produz pedra sozinha. Em um bloco de pedra, já começa no nível 2.",
     blocos: ["nada", "pedra"], nivelEmPedra: 2,
+    nomeNivel: "Melhorar produção",
+    melhorias: [
+      { id: "armazenamento", nome: "Melhorar armazenamento", icone: "📦", custo: { bau: 1, cobre: 2 }, pontos: 30, slots: 8,
+        descricao: "Aumenta o armazenamento da pedreira para 8 espaços." },
+      { id: "descarte", nome: "Descarte inteligente", icone: "🐎", custo: { montaria: 1, fruta: 2 }, pontos: 50,
+        requerConstrucao: "aterro", transporte: { itens: ["poeira"] },
+        descricao: "A cada 1 min uma montaria leva toda a poeira da pedreira até o seu aterro sanitário (precisa ter um aterro)." }
+    ],
     // Cada ciclo: 10% de poeira; nos outros 90% sorteia um item pela tabela (pesos em %)
     producao: {
       chancePoeira: 0.10,
@@ -332,31 +354,54 @@ export const CONSTRUCOES = {
       ]
     },
     niveis: [
-      { slots: 2, pontos: 4,  intervaloSeg: 10 },
-      { slots: 2, pontos: 8,  intervaloSeg: 8,  custo: { madeira: 10, pedra: 10 } },
-      { slots: 2, pontos: 14, intervaloSeg: 6,  custo: { madeira: 15, pedra: 20, pedra_rara: 1 } }
+      { slots: 2, pontos: 40,  intervaloSeg: 10 },
+      { slots: 2, pontos: 80,  intervaloSeg: 8,  custo: { madeira: 10, pedra: 10 } },
+      { slots: 2, pontos: 140, intervaloSeg: 6,  custo: { madeira: 15, pedra: 20, pedra_rara: 1 } }
     ]
   },
   aterro: {
     nome: "Aterro sanitário", icone: "🗑️", destruivel: true, item: "aterro", semMelhoria: true,
+    melhorias: [
+      { id: "reciclagem", nome: "Reciclagem", icone: "♻️", custo: { ferro: 3, pedra: 10 }, pontos: 50,
+        // pontos por unidade (no lugar de pontosPorUnidade) para os itens citados
+        reciclagem: { pedra_rara: 10, joia_rara: 10, ferro: 5, cobre: 5, vidro: 3 },
+        descricao: "Itens raros valem mais: pedra e joia rara 10 pontos, ferro e cobre 5, vidro 3." }
+    ],
     descricao: "Destrói os itens guardados nele e dá pontos por isso.",
     // A cada `intervaloSeg` apaga tudo; cada unidade destruída vale `pontosPorUnidade` (menos as de `semPontos`)
     aterro: { intervaloSeg: 30, pontosPorUnidade: 2, semPontos: ["gelo", "areia"] },
-    niveis: [{ slots: 8, pontos: 5 }]
+    niveis: [{ slots: 8, pontos: 50 }]
   },
   plantacao: {
     nome: "Plantação", icone: "🌾", destruivel: true, item: "plantacao",
     descricao: "Produz frutas sozinha. Em planície, já começa no nível 2.",
     nivelEmBioma: { PLANICIE: 2 },
+    nomeNivel: "Melhorar produção",
+    melhorias: [
+      { id: "rotacao", nome: "Rotação de plantação", icone: "🔄", custo: { cacto: 3, madeira: 6 }, pontos: 40,
+        // passa a sortear madeira, cacto ou fruta (chances iguais)
+        producao: { tabela: [
+          { item: "madeira", peso: 1, min: 3, max: 6 },
+          { item: "cacto",   peso: 1, min: 3, max: 6 },
+          { item: "fruta",   peso: 1, min: 3, max: 6 }
+        ] },
+        descricao: "A plantação passa a gerar madeira, cacto ou fruta com chances iguais." }
+    ],
     producao: { item: "fruta", min: 3, max: 6 },
     niveis: [
-      { slots: 2, pontos: 3,  intervaloSeg: 60 },
-      { slots: 2, pontos: 6,  intervaloSeg: 30, custo: { madeira: 10, fruta: 5 } },
-      { slots: 2, pontos: 11, intervaloSeg: 20, custo: { madeira: 20, fruta: 10 } }
+      { slots: 2, pontos: 30,  intervaloSeg: 60 },
+      { slots: 2, pontos: 60,  intervaloSeg: 30, custo: { madeira: 10, fruta: 5 } },
+      { slots: 2, pontos: 110, intervaloSeg: 20, custo: { madeira: 20, fruta: 10 } }
     ]
   },
   fazenda: {
-    nome: "Fazenda", icone: "🐄", destruivel: true, item: "fazenda", semMelhoria: true, soColeta: true,
+    nome: "Fazenda", icone: "🐄", destruivel: true, item: "fazenda", soColeta: true,
+    nomeNivel: "Melhorar produção",
+    melhorias: [
+      { id: "destino", nome: "Destino inteligente", icone: "🐎", custo: { montaria: 1, fruta: 2 }, pontos: 50, destino: true,
+        transporte: { itens: null },
+        descricao: "A cada 1 min uma montaria leva tudo o que a fazenda gerou para a sua casa ou para um armazém seu." }
+    ],
     descricao: "Produz carne, frutas, madeira ou cavalos sozinha. Só em planície, floresta ou praia.",
     biomasPermitidos: ["PLANICIE", "FLORESTA", "PRAIA"],
     // Cada ciclo: carne, fruta, madeira ou cavalo com chance igual (24,75% cada); o 1% restante rende peixe
@@ -369,7 +414,11 @@ export const CONSTRUCOES = {
         { item: "peixe",   peso: 1,     min: 1, max: 2 }
       ]
     },
-    niveis: [{ slots: 4, pontos: 6, intervaloSeg: 8 }]
+    niveis: [
+      { slots: 4, pontos: 60,  intervaloSeg: 8 },
+      { slots: 4, pontos: 100, intervaloSeg: 6, custo: { madeira: 10, carne: 6, fruta: 4 } },
+      { slots: 4, pontos: 160, intervaloSeg: 4, custo: { madeira: 20, carne: 12, fruta: 8, pedra_rara: 1 } }
+    ]
   },
   acampamento: {
     nome: "Acampamento", icone: "⛺", destruivel: true, item: "acampamento", semMelhoria: true, soColeta: true,
@@ -377,25 +426,29 @@ export const CONSTRUCOES = {
     // Duas formas de fabricar 1 item "serviço" (escolhidas nas ações do acampamento)
     acampamento: { servicos: [{ custo: { refeicao: 2 } }, { custo: { fruta: 20 } }] },
     // 10 espaços só de coleta: é onde chega o que os saqueadores e exploradores trazem
-    niveis: [{ slots: 10, pontos: 4 }]
+    niveis: [{ slots: 10, pontos: 40 }]
   },
   oficina: {
     nome: "Oficina", icone: "🔧", destruivel: true, item: "oficina",
     descricao: "Fabrica o mesmo que a casa nível 1; no nível 2 também faz montaria, engrenagem, cadeado e wi-fi.",
     niveis: [
-      { pontos: 3 },
-      { pontos: 6, custo: { carvao: 2, pedra: 5 } }
+      { pontos: 30 },
+      { pontos: 60, custo: { carvao: 2, pedra: 5 } }
     ]
   },
   bazar: {
     nome: "Bazar", icone: "🏪", destruivel: true, item: "bazar", semMelhoria: true,
     descricao: "Fabrica decorações e itens úteis, como a bússola.",
-    niveis: [{ pontos: 4 }]
+    niveis: [{ pontos: 40 }]
   },
   refinaria: {
     nome: "Refinaria", icone: "🏭", destruivel: true, item: "refinaria", refinaria: true,
     descricao: "Queima combustível para cozinhar itens.",
-    niveis: [{ pontos: 6 }]
+    melhorias: [
+      { id: "potencia_premium", nome: "Potência premium", icone: "⚡", custo: { carvao: 2, engrenagem: 1 }, pontos: 40,
+        potenciaX2: true, descricao: "Madeira e carvão passam a dar o dobro de potência." }
+    ],
+    niveis: [{ pontos: 60 }]
   },
   mercador: {
     nome: "Mercador", icone: "🧙", destruivel: false, somenteNatural: true,
@@ -411,28 +464,29 @@ export const CONSTRUCOES = {
     nome: "Porto", icone: "⚓", destruivel: true, item: "porto",
     descricao: "Ao lado do oceano. Quem passa por ele pode navegar pelo oceano.",
     biomasProibidos: ["OCEANO"], vizinhoDeBioma: "OCEANO",
-    niveis: [
-      { pontos: 5 },
-      { pontos: 9,  custo: { madeira: 15, pedra: 10 } },
-      { pontos: 15, custo: { madeira: 25, pedra: 20 } }
-    ]
+    melhorias: [
+      { id: "pescaria", nome: "Adicionar pescaria", icone: "🎣", custo: { madeira: 10, pedra: 10 }, pontos: 60,
+        slots: 2, soColeta: true, producao: { item: "peixe", min: 1, max: 3 }, intervaloSeg: 15,
+        descricao: "O porto gera 1 a 3 peixes a cada 15s, em 2 espaços só de coleta." }
+    ],
+    niveis: [{ pontos: 50 }]
   },
   monumento: {
     nome: "Monumento", icone: "🗿", destruivel: true, item: "monumento",
     descricao: "Só rende pontos. Melhore para render mais.",
     niveis: [
-      { pontos: 10 },
-      { pontos: 22, custo: { pedra: 30, pedra_rara: 1 } },
-      { pontos: 40, custo: { pedra: 40, pedra_rara: 2 } }
+      { pontos: 100 },
+      { pontos: 220, custo: { pedra: 30, pedra_rara: 1 } },
+      { pontos: 400, custo: { pedra: 40, pedra_rara: 2 } }
     ]
   },
   templo: {
     nome: "Templo", icone: "🏛️", destruivel: true, item: "templo",
     descricao: "Só rende pontos. Melhore para render mais.",
     niveis: [
-      { pontos: 10 },
-      { pontos: 22, custo: { pedra: 30, joia_rara: 1 } },
-      { pontos: 40, custo: { pedra: 40, joia_rara: 2 } }
+      { pontos: 100 },
+      { pontos: 220, custo: { pedra: 30, joia_rara: 1 } },
+      { pontos: 400, custo: { pedra: 40, joia_rara: 2 } }
     ]
   }
 };
@@ -499,6 +553,9 @@ export const RECEITAS_OFICINA = {
   wifi:       { item: "wifi",       tipo: "util", custo: { pedra_rara: 1, cobre_cozido: 5 },        descricao: "Conexão sem fio." }
 };
 
+/** Transporte automático das melhorias "Descarte inteligente" (pedreira) e "Destino inteligente" (fazenda). */
+export const TRANSPORTE = { intervaloSeg: 60 };
+
 /** Máximo de decorações em um mesmo bloco (o canto do bloco só comporta poucos emojis). */
 export const MAX_DECORACOES_POR_BLOCO = 4;
 
@@ -532,7 +589,9 @@ export const GUERREIROS = {
  * `limiteUnidades` itens ou mais, param na hora e voltam.
  *   picaretadas  quantos golpes de picareta dão em cada pedra (mesmos ganhos e chances de quebrar pedra)
  *   arvore       sorteia UMA destas linhas por árvore (madeira ou fruta)
+ *   cacto        em blocos de deserto a "árvore" é um cacto: todas estas linhas rendem juntas
  *   animais      todas estas linhas rendem juntas
+ *   (pedra: sorteada como se o jogador a quebrasse com a picareta, `picaretadas` vezes)
  */
 export const EXPLORADORES = {
   custo: { servico: 1, picareta: 1, machado: 1 },
@@ -541,7 +600,7 @@ export const EXPLORADORES = {
   picaretadas: 2,
   arvore: [{ item: "madeira", min: 4, max: 8 }, { item: "fruta", min: 4, max: 10 }],
   animais: [{ item: "carne", min: 2, max: 4 }, { item: "pele", min: 2, max: 4 }],
-  pedra: [{ item: "pedra", min: 1, max: 3 }, { item: "cobre", min: 1, max: 2 }, { item: "carvao", min: 1, max: 2 }, { item: "ferro", min: 1, max: 1 }, { item: "pedra_rara", min: 0, max: 1 }]
+  cacto: [{ item: "cacto", min: 2, max: 4 }]
 };
 
 /**

@@ -19,18 +19,20 @@ import {
   ITENS, CONSTRUCOES, RECEITAS_ITENS, BIOMAS, ACOES_COLETA, PESCA_OCEANO, SAQUE, GUERREIROS, EXPLORADORES,
   RECEITAS_BAZAR, RECEITAS_OFICINA, MAX_DECORACOES_POR_BLOCO, MAX_POR_SLOT
 } from "./config.js";
-import { acaoCombinaComBloco, sortearRaro, chanceDeDestruir } from "./regras.js";
+import { acaoCombinaComBloco, sortearRaro, chanceDeDestruir, temMelhoria } from "./regras.js";
 import { sortearInteiro } from "./util.js";
 import { inventarioJogador } from "./inventario.js";
 import {
-  obterBlocoAtual, obterMeuId, obterDecoracoes, descreverNesteBloco, avaliarColocacao, temOceanoPertoDeMim, obterConstrucaoPorId
+  obterBlocoAtual, obterMeuId, obterConstrucoes, obterMinhaCasa, obterDecoracoes, descreverNesteBloco, avaliarColocacao, temOceanoPertoDeMim, obterConstrucaoPorId
 } from "./jogo.js";
 import { receitaLiberada, missaoNatalDisponivel, registrarArvoreDecorada } from "./habilidades.js";
 import {
   estaAguardando, formatarItens, melhorar, destruir, fabricar, colocar, solicitarAoServidor,
   receitaDisponivel, receitasDoNivelDaCasa, criarServico, motivoBloqueioServico,
-  motivoBloqueioColocar, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar
+  motivoBloqueioColocar, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar,
+  comprarMelhoria, motivoBloqueioMelhoria, alternarExtensao
 } from "./construcoes.js";
+import { definirDestino, descreverDestino, descreverViagem } from "./transporte.js";
 import { alvosPossiveis, distanciaAte, iniciarMissao, saqueEmAndamento, descreverMissao, MISSOES } from "./saque.js";
 import { mostrarToast } from "./ui.js";
 
@@ -555,9 +557,10 @@ function criarBotoesDeEstrutura(bloco, aguardando) {
   const proximo = def.niveis[construcao.nivel];
   const botoes = [];
 
-  if (!def.semMelhoria) botoes.push(criarBotao({
+  // Subir de nível (só quando a construção tem mais de um nível)
+  if (!def.semMelhoria && def.niveis.length > 1) botoes.push(criarBotao({
     icone: "⬆️",
-    nome: proximo ? `Melhorar para o nível ${construcao.nivel + 1}` : "Melhorar",
+    nome: proximo ? `${def.nomeNivel ?? "Melhorar"} (nível ${construcao.nivel + 1})` : (def.nomeNivel ?? "Melhorar"),
     descricao: descreverMelhoria(construcao, def),
     detalhe: proximo ? `Custo: ${formatarItens(proximo.custo)}` : `Nível ${construcao.nivel} (máximo)`,
     motivo: aguardando ? "Aguardando o servidor…" : motivoBloqueioMelhorar(bloco),
@@ -567,9 +570,9 @@ function criarBotoesDeEstrutura(bloco, aguardando) {
   if (def.destruivel) {
     botoes.push(criarBotao({
       icone: "💥", nome: `Destruir ${def.nome}`,
-      descricao: "A construção volta ao inventário no nível básico e seus pontos são perdidos.",
+      descricao: "A construção volta ao inventário sem melhorias e seus pontos são perdidos.",
       detalhe: `Devolve 1 ${ITENS[def.item].icone} ${ITENS[def.item].nome}` +
-        (def.niveis[0].slots || def.refinaria ? " (precisa estar vazia de itens)" : ""),
+        (def.niveis[0].slots || def.refinaria || def.melhorias?.some((m) => m.slots) ? " (precisa estar vazia de itens)" : ""),
       motivo: aguardando ? "Aguardando o servidor…" : motivoBloqueioDestruir(bloco),
       aoClicar: destruir
     }));
@@ -578,14 +581,66 @@ function criarBotoesDeEstrutura(bloco, aguardando) {
   return botoes;
 }
 
+/**
+ * Melhorias INDEPENDENTES da construção (CONSTRUCOES.<tipo>.melhorias): cada uma é comprada uma vez e dá pontos.
+ * Também traz os controles das já compradas (ligar/desligar a extensão do armazém, trocar o destino da fazenda).
+ */
+function criarBotoesDeMelhorias(bloco, aguardando) {
+  const construcao = bloco.construcao;
+  const def = CONSTRUCOES[construcao.tipo];
+  const botoes = [];
+
+  for (const melhoria of def.melhorias ?? []) {
+    const comprada = temMelhoria(construcao, melhoria.id);
+    const bloqueio = aguardando ? "Aguardando o servidor…" : motivoBloqueioMelhoria(bloco, melhoria);
+
+    botoes.push(criarBotao({
+      icone: melhoria.icone, nome: comprada ? `${melhoria.nome} ✔` : melhoria.nome,
+      descricao: melhoria.descricao + ` (+${melhoria.pontos} pontos)`,
+      detalhe: comprada ? "Já adicionada" : `Custo: ${formatarItens(melhoria.custo)}`,
+      motivo: comprada ? "Já adicionada." : bloqueio,
+      aoClicar: () => {
+        if (!melhoria.destino) return comprarMelhoria(melhoria); // "Destino inteligente" pergunta o destino antes de cobrar
+        menuDeDestino = { fazenda: construcao.id, melhoria };
+        atualizarAcoes();
+      }
+    }));
+
+    if (comprada && melhoria.id === "extensao") {
+      const ligada = !!construcao.extensaoAtiva;
+      botoes.push(criarBotao({
+        icone: ligada ? "🔌" : "📡", nome: ligada ? "Desligar extensão inteligente" : "Ligar extensão inteligente",
+        descricao: ligada ? "O conteúdo deste armazém aparece no seu inventário." : "O conteúdo deste armazém não aparece no inventário.",
+        detalhe: `Agora: ${ligada ? "ligada" : "desligada"}`,
+        motivo: aguardando ? "Aguardando o servidor…" : null,
+        aoClicar: () => alternarExtensao(!ligada)
+      }));
+    }
+    if (comprada && melhoria.destino) {
+      botoes.push(criarBotao({
+        icone: "🧭", nome: "Trocar destino",
+        descricao: "Escolha para onde a montaria leva os itens da fazenda.",
+        detalhe: `Destino atual: ${descreverDestino(construcao.id)}`,
+        motivo: null,
+        aoClicar: () => { menuDeDestino = { fazenda: construcao.id, melhoria: null }; atualizarAcoes(); }
+      }));
+    }
+  }
+  return botoes;
+}
+
 /* ======================= ACAMPAMENTO E SUAS MISSÕES ======================= */
 
 /** Menu de alvos aberto: { acampamento: id, tipo: "saqueadores" | "guerreiros" } (null = menu normal). */
 let menuDeAlvos = null;
 
-/** Fecha o menu de alvos (ao sair da partida). */
+/** Menu de destino da fazenda aberto: { fazenda: id, melhoria } (melhoria null = só trocar o destino). */
+let menuDeDestino = null;
+
+/** Fecha os menus de alvos e de destino (ao sair da partida). */
 export function cancelarModoSaque() {
   menuDeAlvos = null;
+  menuDeDestino = null;
 }
 
 /** O que falta no inventário do jogador para pagar `custo` (texto) ou null se dá para pagar. */
@@ -662,6 +717,44 @@ function criarSecoesDoAcampamento(acampamento, bloco, aguardando) {
   return secoes;
 }
 
+/**
+ * Menu de destino da "Destino inteligente": cancelar, a própria casa ou um armazém do jogador.
+ * Se `melhoria` existe, escolher o destino também COMPRA a melhoria (cancelar não gasta nada).
+ */
+function criarSecaoDeDestino(fazenda, melhoria, aguardando) {
+  const escolher = (destino) => () => {
+    menuDeDestino = null;
+    if (melhoria) comprarMelhoria(melhoria, () => definirDestino(fazenda.id, destino));
+    else { definirDestino(fazenda.id, destino); mostrarToast(`🐎 Destino: ${descreverDestino(fazenda.id)}.`); }
+    atualizarAcoes();
+  };
+
+  const cancelar = criarBotao({
+    icone: "✖️", nome: "Cancelar", descricao: melhoria ? "Não compra a melhoria." : "Mantém o destino atual.",
+    detalhe: "Nada é gasto.", motivo: null,
+    aoClicar: () => { menuDeDestino = null; atualizarAcoes(); }
+  });
+
+  const casa = obterMinhaCasa();
+  const bloqueio = melhoria && !aguardando ? motivoBloqueioMelhoria({ construcao: fazenda }, melhoria) : (aguardando ? "Aguardando o servidor…" : null);
+  const opcoes = [];
+  if (casa) {
+    opcoes.push(criarBotao({
+      icone: CONSTRUCOES.casa.icone, iconeAtalho: `🐎${CONSTRUCOES.casa.icone}`, nome: "Enviar para a casa",
+      descricao: `Bloco (${casa.x}, ${casa.y})`, detalhe: melhoria ? `Custo: ${formatarItens(melhoria.custo)}` : "Sem custo",
+      motivo: bloqueio, aoClicar: escolher({ tipo: "casa" })
+    }));
+  }
+  for (const armazem of obterConstrucoes(obterMeuId()).filter((c) => c.tipo === "bau")) {
+    opcoes.push(criarBotao({
+      icone: CONSTRUCOES.bau.icone, iconeAtalho: `🐎${CONSTRUCOES.bau.icone}`, nome: `Enviar para o armazém (${armazem.x}, ${armazem.y})`,
+      descricao: "Um armazém seu.", detalhe: melhoria ? `Custo: ${formatarItens(melhoria.custo)}` : "Sem custo",
+      motivo: bloqueio, aoClicar: escolher({ tipo: "armazem", id: armazem.id })
+    }));
+  }
+  return [criarSecao("Destino inteligente — escolha o destino", [cancelar, ...opcoes])];
+}
+
 /** Menu de alvos: só "Cancelar" e uma ação para cada construção que a missão pode atingir. */
 function criarSecaoDeAlvos(acampamento, tipo, aguardando) {
   const { nome, icone, custo } = MISSOES[tipo];
@@ -684,9 +777,12 @@ function criarSecaoDeAlvos(acampamento, tipo, aguardando) {
       aoClicar: () => {
         menuDeAlvos = null;
         if (!obterConstrucaoPorId(alvo.id)) { mostrarToast("⚠️ Esta construção não existe mais."); return atualizarAcoes(); }
-        pagarMissao(custo);
-        iniciarMissao(tipo, acampamento, alvo);
-        mostrarToast(`${icone} ${nome} partiram!`);
+        // O servidor confere (inclusive a "Proteção contra roubos") e autoriza a missão antes de partir
+        solicitarAoServidor({ tipo: "saque_iniciar", acampamento: acampamento.id, alvo: alvo.id, missao: tipo }, () => {
+          pagarMissao(custo);
+          iniciarMissao(tipo, acampamento, alvo);
+          mostrarToast(`${icone} ${nome} partiram!`);
+        });
       }
     });
   });
@@ -732,6 +828,14 @@ export function atualizarAcoes() {
     return;
   }
 
+  // Menu de destino da fazenda aberto: mostra só ele
+  if (menuDeDestino !== null && construcao?.id !== menuDeDestino.fazenda) menuDeDestino = null;
+  if (menuDeDestino !== null) {
+    elLista.append(...criarSecaoDeDestino(construcao, menuDeDestino.melhoria, aguardando));
+    renderizarAtalhos(true);
+    return;
+  }
+
   // Coleta (não depende de construção, exceto pelas regras de conteúdo)
   // (a árvore natalina não tem nenhuma outra ação: nem gelo, nem pesca)
   const semColeta = construcao?.tipo === "arvore_natalina";
@@ -750,7 +854,9 @@ export function atualizarAcoes() {
   } else if (construcao && !ehMinha) {
     const compartilhado = CONSTRUCOES[construcao.tipo].compartilhado;
     elementos.push(criarNota(
-      compartilhado
+      compartilhado && temMelhoria(construcao, "cofre")
+        ? `Cofre de ${construcao.donoNome}: só o dono pode usar.`
+        : compartilhado
         ? `${CONSTRUCOES[construcao.tipo].nome} de ${construcao.donoNome}: todos podem guardar e retirar itens; só o dono melhora ou destrói.`
         : `${CONSTRUCOES[construcao.tipo].nome} de ${construcao.donoNome}: só o dono pode usar.`
     ));
@@ -762,6 +868,11 @@ export function atualizarAcoes() {
     if (construcao.tipo === "acampamento") elementos.push(...criarSecoesDoAcampamento(construcao, bloco, aguardando));
     if (construcao.tipo === "bazar") elementos.push(criarSecaoDoBazar(aguardando));
     if (construcao.tipo === "oficina") elementos.push(...criarSecoesDaOficina(construcao, bloco, aguardando));
+    const viagem = descreverViagem(construcao.id);
+    if (viagem) elementos.push(criarNota(viagem));
+    if (temMelhoria(construcao, "destino")) elementos.push(criarNota(`🐎 Destino da fazenda: ${descreverDestino(construcao.id)}.`));
+    const melhorias = criarBotoesDeMelhorias(bloco, aguardando);
+    if (melhorias.length) elementos.push(criarSecao("Melhorias", melhorias));
     elementos.push(criarSecao("Estrutura", criarBotoesDeEstrutura(bloco, aguardando)));
   } else {
     const colocar = criarBotoesDeColocar(aguardando);

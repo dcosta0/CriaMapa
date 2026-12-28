@@ -5,6 +5,7 @@
  *   • combustível — aceita só madeira (+1 potência) ou carvão (+4)
  *   • para cozinhar — aceita ferro, cobre, carne, pedra rara ou fruta
  *   • resultado — recebe o item cozido
+ * (A melhoria "Potência premium" dobra a potência de cada unidade de combustível.)
  * Cozinhar custa 2 de potência e é instantâneo. Sempre que algo muda (item colocado, combustível
  * colocado, resultado retirado) a refinaria processa tudo o que for possível: se faltar potência,
  * queima 1 unidade de combustível por vez; se sobrar, cozinha na hora.
@@ -15,12 +16,15 @@
 
 import { REFINARIA, MAX_POR_SLOT } from "./config.js";
 import { Inventario } from "./inventario.js";
+import { obterConstrucaoPorId } from "./jogo.js";
+import { temMelhoria } from "./regras.js";
 
 /** id da construção → { combustivel, entrada, saida, potencia } */
 const refinarias = new Map();
 
 export function criarRefinaria(idConstrucao) {
   refinarias.set(idConstrucao, {
+    construcao: idConstrucao,
     combustivel: new Inventario(1),
     entrada: new Inventario(1),
     saida: new Inventario(1),
@@ -68,7 +72,9 @@ export function processar(refinaria) {
     if (refinaria.potencia < REFINARIA.custoPotencia) {
       const combustivel = refinaria.combustivel.slots[0];
       if (!combustivel) return; // sem potência e sem combustível
-      refinaria.potencia += REFINARIA.combustivel[combustivel.item];
+      // "Potência premium": madeira e carvão dão o dobro de potência
+      const dobro = temMelhoria(obterConstrucaoPorId(refinaria.construcao), "potencia_premium") ? 2 : 1;
+      refinaria.potencia += REFINARIA.combustivel[combustivel.item] * dobro;
       refinaria.combustivel.remover(combustivel.item, 1);
       continue;
     }

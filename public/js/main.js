@@ -28,6 +28,7 @@ import * as habilidades from "./habilidades.js";
 import * as producao from "./producao.js";
 import * as refinaria from "./refinaria.js";
 import * as saque from "./saque.js";
+import * as transporte from "./transporte.js";
 import * as ui from "./ui.js";
 
 /* ============================== 1. INICIALIZAÇÃO ============================== */
@@ -54,6 +55,10 @@ construcoes.inicializarConstrucoes({
 
 // Saqueadores do acampamento (animação, roubo e entrega)
 saque.inicializarSaque({
+  enviar: (mensagem) => rede.enviar(mensagem),
+  aoAtualizar: atualizarPaineisDoBloco
+});
+transporte.inicializarTransporte({
   enviar: (mensagem) => rede.enviar(mensagem),
   aoAtualizar: atualizarPaineisDoBloco
 });
@@ -128,6 +133,7 @@ function voltarAoLobby(mensagem, tipo) {
   acoes.reiniciarPesca();
   acoes.cancelarModoSaque();
   saque.reiniciarSaques();
+  transporte.reiniciarTransportes();
   producao.pararProducao();
   jogo.encerrarJogo();
   construcoes.reiniciarPendencias();
@@ -185,11 +191,12 @@ function tratarMensagem(msg) {
       break;
 
     case "construcao_melhorada":
-      jogo.melhorarConstrucao(msg.id, msg.nivel);
+      jogo.melhorarConstrucao(msg.id, msg.nivel, msg.melhorias, msg.extensaoAtiva);
       atualizarPaineisDoBloco();
       break;
 
     case "construcao_removida":
+      transporte.cancelarTransportesDe(msg.id);
       if (msg.guerreiros && msg.donoId === jogo.obterMeuId()) { // guerreiros destruíram uma construção MINHA
         const destruida = jogo.obterConstrucaoPorId(msg.id);
         inventario.removerArmazenamento(msg.id);
@@ -233,6 +240,10 @@ function tratarMensagem(msg) {
       saque.receberExploracao(msg);
       break;
 
+    case "armazem_deposito_resultado": // a montaria da minha fazenda chegou a um armazém
+      transporte.receberDeposito(msg);
+      break;
+
     case "saque_resultado": // resultado dos MEUS saqueadores/guerreiros
       saque.receberResultado(msg);
       break;
@@ -270,6 +281,7 @@ function aoEntrarNaSala(msg) {
   acoes.reiniciarPesca();
   acoes.cancelarModoSaque();
   saque.reiniciarSaques();
+  transporte.reiniciarTransportes();
   jogo.iniciarJogo(msg);
   construcoes.reiniciarPendencias();
   inventario.limparInventarios();

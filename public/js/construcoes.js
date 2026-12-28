@@ -24,9 +24,10 @@
 import {
   CONSTRUCOES, RECEITAS_ITENS, ITENS, MATERIAIS_DA_CASA_A_DISTANCIA
 } from "./config.js";
-import { pontosDaConstrucao } from "./regras.js";
+import { pontosDaConstrucao, temMelhoria, slotsDaConstrucao } from "./regras.js";
+import { transporteEmAndamento, cancelarTransportesDe } from "./transporte.js";
 import {
-  obterBlocoAtual, obterMeuId, obterMinhaCasa, obterConstrucaoNaPosicao, avaliarColocacao
+  obterBlocoAtual, obterMeuId, obterMinhaCasa, obterConstrucaoNaPosicao, avaliarColocacao, obterConstrucoes
 } from "./jogo.js";
 import {
   inventarioJogador, obterArmazenamento, criarArmazenamento, removerArmazenamento
@@ -234,7 +235,7 @@ export function colocar(tipo) {
     inventarioJogador.remover(def.item, 1);
 
     const nova = obterConstrucaoNaPosicao(x, y);
-    const slots = nova && def.niveis[nova.nivel - 1].slots;
+    const slots = nova && slotsDaConstrucao(nova);
     if (nova && slots && !def.compartilhado) criarArmazenamento(nova.id, slots); // armazém: conteúdo no servidor
     if (nova && def.refinaria) criarRefinaria(nova.id);
 
@@ -272,11 +273,55 @@ export function melhorar() {
 
   solicitarAoServidor({ tipo: "melhorar" }, () => {
     pagar(proximo.custo, bloco);
-    if (proximo.slots) obterArmazenamento(construcao.id)?.ampliar(proximo.slots);
+    if (proximo.slots) obterArmazenamento(construcao.id)?.ampliar(slotsDaConstrucao(construcao));
     registrarMelhoria();
     mostrarToast(
       `⬆️ ${def.nome} agora no nível ${construcao.nivel + 1}! +${proximo.pontos - atual.pontos} pontos`
     );
+  });
+}
+
+/* ===================== MELHORIAS INDEPENDENTES ===================== */
+
+/** Motivo pelo qual NÃO dá para comprar a `melhoria` da construção do bloco atual (ou null se dá). */
+export function motivoBloqueioMelhoria(bloco, melhoria) {
+  if (temMelhoria(bloco.construcao, melhoria.id)) return "Já comprada.";
+  if (melhoria.requerConstrucao && !obterConstrucoes(obterMeuId()).some((c) => c.tipo === melhoria.requerConstrucao)) {
+    return `Você precisa ter ${CONSTRUCOES[melhoria.requerConstrucao].nome} construído.`;
+  }
+  const falta = calcularFalta(melhoria.custo, bloco);
+  return falta.length ? `Faltam: ${formatarFalta(falta)}` : null;
+}
+
+/**
+ * Compra uma melhoria independente da construção do bloco atual. `aoComprar` roda depois que o
+ * servidor confirma e o custo foi pago (ex.: guardar o destino escolhido para a fazenda).
+ */
+export function comprarMelhoria(melhoria, aoComprar = null) {
+  const bloco = obterBlocoAtual();
+  const construcao = bloco?.construcao;
+  if (!construcao || construcao.donoId !== obterMeuId()) return;
+
+  const motivo = motivoBloqueioMelhoria(bloco, melhoria);
+  if (motivo) return mostrarToast(`🔒 ${motivo}`);
+
+  solicitarAoServidor({ tipo: "melhorar", melhoria: melhoria.id }, () => {
+    pagar(melhoria.custo, bloco);
+    if (melhoria.slots) { // a melhoria cria ou amplia o armazenamento (pescaria do porto, pedreira)
+      const armazenamento = obterArmazenamento(construcao.id);
+      if (armazenamento) armazenamento.ampliar(melhoria.slots);
+      else criarArmazenamento(construcao.id, melhoria.slots);
+    }
+    aoComprar?.();
+    registrarMelhoria();
+    mostrarToast(`${melhoria.icone} ${melhoria.nome} adicionada! +${melhoria.pontos} pontos`);
+  });
+}
+
+/** Liga ou desliga a "Extensão inteligente" do armazém do bloco atual. */
+export function alternarExtensao(ligada) {
+  solicitarAoServidor({ tipo: "extensao", ligada }, () => {
+    mostrarToast(ligada ? "📡 Extensão inteligente ligada." : "📡 Extensão inteligente desligada.");
   });
 }
 
@@ -291,6 +336,7 @@ export function motivoBloqueioDestruir(bloco) {
 
   if (construcao.slots?.length) return "Esvazie o armazém antes de destruir.";
   if (saqueEmAndamento(construcao.id)) return "Os saqueadores ainda estão em missão.";
+  if (transporteEmAndamento(construcao.id)) return "A montaria ainda está transportando itens desta construção.";
   const armazenamento = obterArmazenamento(construcao.id);
   if (armazenamento && !armazenamento.estaVazio()) return "Esvazie o armazenamento antes de destruir.";
   const refinaria = obterRefinaria(construcao.id);
@@ -313,6 +359,7 @@ export function destruir() {
   solicitarAoServidor({ tipo: "destruir" }, () => {
     removerArmazenamento(construcao.id);
     removerRefinaria(construcao.id);
+    cancelarTransportesDe(construcao.id);
     if (def.item) inventarioJogador.adicionar(def.item, 1);
     mostrarToast(`💥 ${def.nome} destruído e guardado no inventário.`);
   });

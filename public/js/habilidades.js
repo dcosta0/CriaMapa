@@ -109,7 +109,7 @@ export const ARVORE = [
 
   { id: "feliz_natal", titulo: "Feliz Natal", pais: ["alpinista"],
     descricao: "Decore uma árvore natalina com um presente (a decoração do bazar).",
-    meta: { tipo: "natal", alvo: 1 }, pontos: 5 },
+    meta: { tipo: "natal", alvo: 1 }, pontos: 50 },
 
   { id: "sobrevivente", titulo: "Sobrevivente", pais: ["minerador", "cacador"],
     descricao: "Execute 50 ações no total.",
