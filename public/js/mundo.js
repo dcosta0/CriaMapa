@@ -10,6 +10,7 @@
  *   3. Rios (gerarRios)
  *   4. Conteúdo do bloco (sortearConteudo)
  *   5. Orquestração (gerarMundo)
+ *   6. Eventos naturais (aplicarUmidade)
  */
 
 import { BIOMAS, LIMIARES, CHANCE_CONTEUDO } from "./config.js";
@@ -99,6 +100,7 @@ function definirBioma(elevacao, umidade) {
 
   if (umidade < LIMIARES.deserto) return "DESERTO";
   if (umidade < LIMIARES.planicie) return "PLANICIE";
+  if (umidade >= LIMIARES.florestaUmida) return "FLORESTA_UMIDA";
   return "FLORESTA";
 }
 
@@ -237,11 +239,43 @@ export function gerarMundo(tamanho, seed) {
   for (let y = 0; y < tamanho; y++) {
     const linha = [];
     for (let x = 0; x < tamanho; x++) {
-      const bioma = rios.has(`${x},${y}`) ? "RIO" : definirBioma(alturas[y][x], umidades[y][x]);
-      linha.push({ x, y, bioma, cor: BIOMAS[bioma].cor, conteudo: sortearConteudo(bioma, x, y, seed) });
+      const rio = rios.has(`${x},${y}`);
+      const bioma = rio ? "RIO" : definirBioma(alturas[y][x], umidades[y][x]);
+      // elevacao, umidade e rio ficam na célula para os eventos naturais poderem refazer o bioma depois
+      linha.push({
+        x, y, bioma, cor: BIOMAS[bioma].cor, conteudo: sortearConteudo(bioma, x, y, seed),
+        elevacao: alturas[y][x], umidade: umidades[y][x], rio
+      });
     }
     matriz.push(linha);
   }
 
   return matriz;
+}
+
+/* ============================ 6. EVENTOS NATURAIS ============================ */
+
+/**
+ * Soma `delta` de umidade (máx. 1) à área `lado`×`lado` com canto superior esquerdo em (x, y) e refaz o
+ * bioma de cada bloco (rios e o que há no bloco não mudam). Devolve os blocos cujo bioma mudou:
+ * [{ x, y, de, para }]. Cliente e servidor chamam esta mesma função, então o mundo fica igual nos dois.
+ */
+export function aplicarUmidade(matriz, x, y, lado, delta) {
+  const mudou = [];
+  for (let cy = y; cy < y + lado; cy++) {
+    for (let cx = x; cx < x + lado; cx++) {
+      const celula = matriz[cy]?.[cx];
+      if (!celula) continue;
+      celula.umidade = Math.min(1, celula.umidade + delta);
+      if (celula.rio) continue;
+
+      const novo = definirBioma(celula.elevacao, celula.umidade);
+      if (novo !== celula.bioma) {
+        mudou.push({ x: cx, y: cy, de: celula.bioma, para: novo });
+        celula.bioma = novo;
+        celula.cor = BIOMAS[novo].cor;
+      }
+    }
+  }
+  return mudou;
 }

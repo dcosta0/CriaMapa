@@ -16,7 +16,7 @@
  */
 
 import {
-  TAMANHO_MIN, TAMANHO_MAX, CONSTRUCOES, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
+  TAMANHO_MIN, TAMANHO_MAX, CONSTRUCOES, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS, EVENTOS_NATURAIS
 } from "./config.js";
 import { Rede } from "./rede.js";
 import * as jogo from "./jogo.js";
@@ -113,6 +113,18 @@ function tentarEntrar(dados) {
     );
   }
 
+  // Eventos naturais (só valem se esta pessoa for criar a sala)
+  const { min, max } = EVENTOS_NATURAIS.limiteSeg;
+  const eventos = { ativo: !!dados.eventosAtivos, min: Number(dados.eventosMin), max: Number(dados.eventosMax) };
+  if (eventos.ativo) {
+    if (!(eventos.min >= min && eventos.max <= max)) {
+      return ui.mostrarMensagem(`O intervalo dos eventos naturais deve ficar entre ${min} e ${max} segundos.`, "erro");
+    }
+    if (eventos.min > eventos.max) {
+      return ui.mostrarMensagem("No intervalo dos eventos naturais, o mínimo não pode passar do máximo.", "erro");
+    }
+  }
+
   ui.mostrarMensagem("Conectando…", "info");
   ui.definirConectando(true);
   rede.entrar({
@@ -120,7 +132,8 @@ function tentarEntrar(dados) {
     nome: dados.nome,
     seed: Number(dados.seed) || 0,
     tamanho,
-    duracao
+    duracao,
+    eventos
   });
 }
 
@@ -195,6 +208,15 @@ function tratarMensagem(msg) {
 
     case "construcao_melhorada":
       jogo.melhorarConstrucao(msg.id, msg.nivel, msg.melhorias, msg.extensaoAtiva);
+      atualizarPaineisDoBloco();
+      break;
+
+    case "evento_natural":
+      aoEventoNatural(msg);
+      break;
+
+    case "construcao_consertada":
+      jogo.consertarConstrucao(msg.id);
       atualizarPaineisDoBloco();
       break;
 
@@ -345,6 +367,28 @@ function atualizarListaDeJogadores() {
  * Chamado ao nascer no mapa (contarPasso = false) e a cada passo confirmado
  * (contarPasso = true): atualiza missões, ações, armazenamento e a grade.
  */
+/** Chuva, tempestade, terremoto ou queimada: aplica no mundo local e avisa o jogador. */
+function aoEventoNatural(msg) {
+  const regra = EVENTOS_NATURAIS.tipos[msg.evento];
+  if (!regra) return;
+  const resumo = jogo.aplicarEventoNatural(msg);
+  const onde = `(${msg.x}, ${msg.y}) a (${msg.x + msg.lado - 1}, ${msg.y + msg.lado - 1})`;
+  let texto = `${regra.icone} ${regra.nome} na área ${onde}`;
+
+  if (resumo.mudaram !== undefined) {
+    texto += resumo.mudaram ? `: ${resumo.mudaram} bloco(s) mudaram de bioma.` : ": nenhum bioma mudou.";
+  } else if (resumo.queimados !== undefined) {
+    texto += `: ${resumo.queimados} bloco(s) queimados.`;
+  } else {
+    const minhas = resumo.danificadas.filter((c) => c.donoId === jogo.obterMeuId());
+    texto += `: ${resumo.danificadas.length} construção(ões) danificada(s)`;
+    if (minhas.length) texto += ` — ${minhas.length} sua(s)! Vá até elas e use "Consertar".`;
+    else texto += ".";
+  }
+  ui.mostrarToast(texto);
+  atualizarPaineisDoBloco();
+}
+
 function aoMeuBlocoMudar(contarPasso) {
   const bloco = jogo.obterBlocoAtual();
   if (!bloco) return;

@@ -133,7 +133,7 @@ function desenharRefinaria(refinaria) {
 
 /** Armazéns do jogador com a "Extensão inteligente" ligada. */
 function armazensDaExtensao() {
-  return obterConstrucoes(obterMeuId()).filter((c) => c.slots && temMelhoria(c, "extensao") && c.extensaoAtiva);
+  return obterConstrucoes(obterMeuId()).filter((c) => c.slots && temMelhoria(c, "extensao") && c.extensaoAtiva && !c.danificada);
 }
 
 /** Clicou num item do inventário longe de qualquer armazenamento: guarda no primeiro armazém da extensão com espaço. */
@@ -177,6 +177,11 @@ export function atualizarArmazenamento() {
 
   const ehCofreAlheio = construcao && temMelhoria(construcao, "cofre") && !ehMinha;
   if (ehCofreAlheio) {
+    elAba.hidden = true;
+    return definirAoClicarSlot(temExtensao ? guardarNaExtensao : null);
+  }
+
+  if (construcao?.danificada) { // terremoto: nenhum armazenamento ou mecânica funciona até o conserto
     elAba.hidden = true;
     return definirAoClicarSlot(temExtensao ? guardarNaExtensao : null);
   }

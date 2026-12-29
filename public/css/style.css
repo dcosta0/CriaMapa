@@ -887,3 +887,10 @@ body {
 .carta-papel { background: #fdf6e3; color: #333; border-radius: 8px; padding: 20px; max-width: 480px; width: 90%; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); }
 .carta-papel h3 { margin: 0 0 10px; }
 .carta-papel p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; margin: 0 0 14px; }
+
+/* Eventos naturais (formulário de criação da sala) */
+.campo-marcar label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.campos-eventos { display: contents; }
+.campos-eventos[hidden] { display: none; }
+.campo-marcar input { width: auto; }
+.icone-bloco.danificada { filter: grayscale(0.8); opacity: 0.8; }

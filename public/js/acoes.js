@@ -30,7 +30,7 @@ import {
   estaAguardando, formatarItens, melhorar, destruir, fabricar, colocar, solicitarAoServidor,
   receitaDisponivel, receitasDoNivelDaCasa, criarServico, motivoBloqueioServico,
   motivoBloqueioColocar, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar,
-  comprarMelhoria, motivoBloqueioMelhoria, alternarExtensao
+  comprarMelhoria, motivoBloqueioMelhoria, alternarExtensao, motivoBloqueioConserto, consertarConstrucaoDoBloco
 } from "./construcoes.js";
 import { abrirEscrita, atualizarPainelDeCarta } from "./correio.js";
 import { definirDestino, descreverDestino, descreverViagem } from "./transporte.js";
@@ -864,6 +864,21 @@ export function atualizarAcoes() {
         : construcao.trocas ? criarSecaoDoMercador(construcao, aguardando)
         : criarSecaoDeTesouro(construcao, aguardando)
     );
+  } else if (construcao?.danificada) {
+    // Terremoto: nada funciona na construção até o dono consertá-la
+    const nome = CONSTRUCOES[construcao.tipo].nome;
+    if (ehMinha) {
+      elementos.push(criarNota(`🌋 Seu(sua) ${nome} foi danificado(a) por um terremoto: nenhuma ação, armazenamento ou mecânica funciona até o conserto.`));
+      elementos.push(criarSecao("Conserto", [criarBotao({
+        icone: "🔧", nome: "Consertar",
+        descricao: `Repara ${nome}.`,
+        detalhe: `Custo: ${formatarItens(construcao.conserto)}`,
+        motivo: aguardando ? "Aguardando o servidor…" : motivoBloqueioConserto(bloco),
+        aoClicar: () => consertarConstrucaoDoBloco()
+      })]));
+    } else {
+      elementos.push(criarNota(`🌋 ${nome} de ${construcao.donoNome} foi danificado(a) por um terremoto: só o dono pode consertar, e nada funciona até lá.`));
+    }
   } else if (construcao && !ehMinha) {
     const compartilhado = CONSTRUCOES[construcao.tipo].compartilhado;
     elementos.push(criarNota(

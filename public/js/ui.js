@@ -13,6 +13,10 @@ const el = {
   inputSeed: $("inputSeed"),
   inputTamanho: $("inputTamanho"),
   inputDuracao: $("inputDuracao"),
+  inputEventos: $("inputEventos"),
+  inputEventosMin: $("inputEventosMin"),
+  inputEventosMax: $("inputEventosMax"),
+  camposEventos: $("camposEventos"),
   placar: $("placarFinal"),
   placarTitulo: $("placarTitulo"),
   placarLista: $("placarLista"),
@@ -38,6 +42,11 @@ try {
 
 /** Chama `callback(dados)` quando o jogador envia o formulário de entrada. */
 export function ouvirFormulario(callback) {
+  // Os campos de intervalo dos eventos naturais só aparecem com a opção marcada
+  const mostrarCampos = () => { el.camposEventos.hidden = !el.inputEventos.checked; };
+  el.inputEventos.addEventListener("change", mostrarCampos);
+  mostrarCampos();
+
   el.form.addEventListener("submit", (evento) => {
     evento.preventDefault();
     const dados = {
@@ -45,7 +54,10 @@ export function ouvirFormulario(callback) {
       sala: el.inputSala.value.trim(),
       seed: el.inputSeed.value,
       tamanho: el.inputTamanho.value,
-      duracao: el.inputDuracao.value
+      duracao: el.inputDuracao.value,
+      eventosAtivos: el.inputEventos.checked,
+      eventosMin: el.inputEventosMin.value,
+      eventosMax: el.inputEventosMax.value
     };
     try {
       localStorage.setItem("mapper:nome", dados.nome);

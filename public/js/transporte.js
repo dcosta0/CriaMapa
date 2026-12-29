@@ -123,7 +123,7 @@ function escolherDestino(construcao, melhoria) {
   const distancia = (c) => Math.abs(c.x - aqui.x) + Math.abs(c.y - aqui.y);
 
   if (!melhoria.destino) { // pedreira: o aterro sanitário mais perto
-    const aterros = obterConstrucoes(obterMeuId()).filter((c) => c.tipo === "aterro" && obterArmazenamento(c.id));
+    const aterros = obterConstrucoes(obterMeuId()).filter((c) => c.tipo === "aterro" && !c.danificada && obterArmazenamento(c.id));
     aterros.sort((a, b) => distancia(a) - distancia(b));
     const aterro = aterros[0];
     return aterro && { id: aterro.id, x: aterro.x, y: aterro.y, tipo: "local", nome: "o aterro sanitário" };

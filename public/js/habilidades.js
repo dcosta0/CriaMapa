@@ -64,7 +64,7 @@ export const ARVORE = [
   { id: "agricultor", titulo: "Agricultor", pais: ["lenhador"],
     descricao: "Derrube uma árvore usando um machado.",
     meta: { tipo: "derrubar", alvo: 1 },
-    desbloqueia: ["plantacao", "fazenda"] },
+    desbloqueia: ["plantacao", "fazenda", "moinho"] },
 
   { id: "minerador", titulo: "Minerador", pais: ["lenhador"],
     descricao: "Colete 10 pedras.",

@@ -59,7 +59,7 @@ export function motivoNaoPodeColocar(tipo, matriz, x, y, existeConstrucao) {
 
   if (existeConstrucao) return "Já existe uma construção neste bloco.";
 
-  const permitidos = def.blocos ?? ["nada"];
+  const permitidos = def.blocosPorBioma?.[celula.bioma] ?? def.blocos ?? ["nada"];
   if (!permitidos.includes(celula.conteudo)) {
     const nomes = permitidos.map((c) => `'${CONTEUDOS[c].nome.toLowerCase()}'`).join(" ou ");
     return `Só é possível colocar ${def.nome} em blocos com ${nomes}.`;
@@ -92,10 +92,28 @@ export function nivelInicial(tipo, celula) {
 /* ================================== 3. PONTOS ================================== */
 
 /** Pontos que uma construção vale agora: o do nível + o de cada melhoria independente comprada. */
-export function pontosDaConstrucao(construcao) {
+export function pontosDaConstrucao(construcao, todas = []) {
   const def = CONSTRUCOES[construcao.tipo];
   const doNivel = def.niveis[construcao.nivel - 1]?.pontos ?? 0;
-  return doNivel + melhoriasAplicadas(construcao).reduce((soma, m) => soma + (m.pontos ?? 0), 0);
+  const dasMelhorias = melhoriasAplicadas(construcao).reduce((soma, m) => soma + (m.pontos ?? 0), 0);
+  return doNivel + dasMelhorias + pontosPorPerto(construcao, todas);
+}
+
+/** Quantas construções que o moinho valoriza (plantação, fazenda) há por perto, de qualquer jogador. */
+export function contarPertoDoMoinho(moinho, todas) {
+  const regra = CONSTRUCOES[moinho.tipo].moinho;
+  if (!regra) return 0;
+  const raio = regra.raios[Math.min(moinho.nivel, regra.raios.length) - 1];
+  return todas.filter((c) =>
+    regra.alvos.includes(c.tipo) && c.id !== moinho.id &&
+    Math.abs(c.x - moinho.x) <= raio && Math.abs(c.y - moinho.y) <= raio
+  ).length;
+}
+
+/** Pontos extras que dependem das construções vizinhas (só o moinho tem). */
+function pontosPorPerto(construcao, todas) {
+  const regra = CONSTRUCOES[construcao.tipo].moinho;
+  return regra ? contarPertoDoMoinho(construcao, todas) * regra.porConstrucao : 0;
 }
 
 /* ======================= MELHORIAS INDEPENDENTES ======================= */
@@ -151,8 +169,8 @@ export const maiorPontoPorUnidadeNoAterro = () => Math.max(
 );
 
 /** Soma dos pontos de uma lista de construções. */
-export function somarPontos(construcoes) {
-  return construcoes.reduce((total, construcao) => total + pontosDaConstrucao(construcao), 0);
+export function somarPontos(construcoes, todas = construcoes) {
+  return construcoes.reduce((total, construcao) => total + pontosDaConstrucao(construcao, todas), 0);
 }
 
 /* ============================ 4. MOVIMENTO E RARIDADES ============================ */
@@ -282,7 +300,7 @@ export function podeSerAtacada(construcao, bioma) {
 export function explorarPossivel(conteudo, bioma) {
   if (conteudo === "pedra") return true;
   if (conteudo === "arvore" && bioma === "DESERTO") return true;
-  const id = conteudo === "arvore" ? "cortar_arvore" : conteudo === "animais" ? "cacar" : null;
+  const id = (conteudo === "arvore" || conteudo === "arvore_umida") ? "cortar_arvore" : conteudo === "animais" ? "cacar" : null;
   return !!id && ACOES_COLETA.find((a) => a.id === id).biomas.includes(bioma);
 }
 
@@ -315,7 +333,7 @@ export function sortearGanhosDoExplorador(conteudo, bioma) {
     }
   } else if (conteudo === "arvore" && bioma === "DESERTO") {
     for (const linha of EXPLORADORES.cacto) somar(linha.item, sortearInteiro(linha.min, linha.max));
-  } else if (conteudo === "arvore") {
+  } else if (conteudo === "arvore" || conteudo === "arvore_umida") {
     const linha = EXPLORADORES.arvore[Math.floor(Math.random() * EXPLORADORES.arvore.length)];
     somar(linha.item, sortearInteiro(linha.min, linha.max));
   } else {

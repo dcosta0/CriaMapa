@@ -17,7 +17,7 @@
 import {
   TAMANHO_VISIVEL, CENTRO_VISIVEL, COR_LIMITE, BIOMAS, CONTEUDOS, CONSTRUCOES, ITENS
 } from "./config.js";
-import { gerarMundo } from "./mundo.js";
+import { gerarMundo, aplicarUmidade } from "./mundo.js";
 import { motivoBloqueioDeMovimento, motivoNaoPodeColocar, temOceanoPerto } from "./regras.js";
 
 const elGrid = document.getElementById("grid5x5");
@@ -59,7 +59,7 @@ let estado = estadoInicial();
 /** Começa a partida com os dados enviados pelo servidor (gera o mundo localmente). */
 export function iniciarJogo({
   seed, tamanho, meuId, hostId, jogadores,
-  construcoes = [], alteracoes = [], decoracoes = [], pontos = {}, restanteMs = 0
+  construcoes = [], alteracoes = [], decoracoes = [], eventos = [], pontos = {}, restanteMs = 0
 }) {
   estado = {
     ...estadoInicial(),
@@ -72,6 +72,7 @@ export function iniciarJogo({
     jogadores: new Map(jogadores.map((j) => [j.id, { ...j }])),
     fimEm: Date.now() + restanteMs
   };
+  eventos.forEach((e) => aplicarUmidade(estado.matriz, e.x, e.y, e.lado, e.delta)); // chuvas e tempestades já ocorridas
   alteracoes.forEach((a) => { estado.matriz[a.y][a.x].conteudo = a.conteudo; });
   construcoes.forEach(guardarConstrucao);
   decoracoes.forEach((d) => estado.decoracoes.set(chave(d.x, d.y), [...d.itens]));
@@ -171,6 +172,46 @@ export function alterarConteudo(x, y, conteudo) {
   const celula = estado.matriz[y]?.[x];
   if (!celula) return;
   celula.conteudo = conteudo;
+  renderizarGrade();
+}
+
+/**
+ * Aplica um evento natural vindo do servidor ({ evento, x, y, lado, ... }) e devolve um resumo:
+ *   chuva/tempestade → { mudaram } blocos que mudaram de bioma (o conteúdo do bloco não muda)
+ *   terremoto        → { danificadas } construções danificadas (ids), cada uma com o custo do conserto
+ *   queimada         → { queimados } blocos que perderam o conteúdo (e as decorações)
+ */
+export function aplicarEventoNatural(msg) {
+  const resumo = {};
+  if (msg.evento === "terremoto") {
+    resumo.danificadas = [];
+    for (const { id, conserto } of msg.danificadas ?? []) {
+      const construcao = obterConstrucaoPorId(id);
+      if (!construcao) continue;
+      construcao.danificada = true;
+      construcao.conserto = conserto;
+      resumo.danificadas.push(construcao);
+    }
+  } else if (msg.evento === "queimada") {
+    for (const a of msg.alteracoes ?? []) {
+      const celula = estado.matriz[a.y]?.[a.x];
+      if (celula) celula.conteudo = a.conteudo;
+    }
+    for (const d of msg.decoracoesRemovidas ?? []) estado.decoracoes.delete(chave(d.x, d.y));
+    resumo.queimados = (msg.alteracoes ?? []).length;
+  } else {
+    resumo.mudaram = aplicarUmidade(estado.matriz, msg.x, msg.y, msg.lado, msg.delta).length;
+  }
+  renderizarGrade();
+  return resumo;
+}
+
+/** O dono consertou uma construção danificada. */
+export function consertarConstrucao(id) {
+  const construcao = obterConstrucaoPorId(id);
+  if (!construcao) return;
+  delete construcao.danificada;
+  delete construcao.conserto;
   renderizarGrade();
 }
 
@@ -366,8 +407,9 @@ function criarIconeDoBloco(celula) {
     const dono = estado.jogadores.get(construcao.donoId);
     icone.classList.add("construcao");
     icone.style.setProperty("--cor-dono", dono ? dono.cor : "#ffffff");
-    icone.textContent = def.icone;
-    icone.title = construcao.natural
+    icone.textContent = def.icone + (construcao.danificada ? "⚠️" : "");
+    if (construcao.danificada) icone.classList.add("danificada");
+    icone.title = construcao.danificada ? `${def.nome} de ${construcao.donoNome} — DANIFICADA (terremoto)` : construcao.natural
       ? (def.somenteNatural ? def.nome : `${def.nome} antigo`)
       : `${def.nome} de ${construcao.donoNome} (nível ${construcao.nivel})`;
     return icone;

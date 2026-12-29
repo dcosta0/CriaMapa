@@ -44,6 +44,23 @@
         <input type="number" id="inputDuracao" min="1" max="60" step="1" value="15" required />
       </div>
 
+      <div class="campo curto campo-marcar">
+        <label for="inputEventos">
+          <input type="checkbox" id="inputEventos" /> Eventos naturais
+        </label>
+      </div>
+
+      <div id="camposEventos" class="campos-eventos" hidden>
+        <div class="campo curto">
+          <label for="inputEventosMin">Intervalo mín. (s)</label>
+          <input type="number" id="inputEventosMin" min="5" max="3600" step="1" value="120" />
+        </div>
+        <div class="campo curto">
+          <label for="inputEventosMax">Intervalo máx. (s)</label>
+          <input type="number" id="inputEventosMax" min="5" max="3600" step="1" value="200" />
+        </div>
+      </div>
+
       <button type="submit" class="btn" id="btnEntrar">Entrar / criar sala</button>
     </form>
 

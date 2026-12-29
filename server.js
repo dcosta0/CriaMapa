@@ -66,11 +66,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 
-import { gerarMundo } from "./public/js/mundo.js";
+import { gerarMundo, aplicarUmidade } from "./public/js/mundo.js";
 import {
   ESPERA_PASSO_MS, ESPERA_PASSO_SAPATO_MS, ESPERA_PASSO_OCEANO_MS,
   CHANCE_ESTRUTURA_NATURAL, SLOTS_ESTRUTURA_NATURAL, TESOURO_NATURAL, SAQUE, GUERREIROS, EXPLORADORES,
-  MAX_DECORACOES_POR_BLOCO
+  MAX_DECORACOES_POR_BLOCO, EVENTOS_NATURAIS
 } from "./public/js/config.js";
 import {
   CONSTRUCOES, ITENS, MAX_POR_SLOT, MAX_CARACTERES_CARTA, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
@@ -362,7 +362,7 @@ function listarAlteracoes(sala) {
 /** Pontos de cada jogador da sala: { idDoJogador: pontos }. Vêm do valor das construções que ele tem. */
 function calcularPontos(sala) {
   return Object.fromEntries(
-    [...sala.jogadores.entries()].map(([id, j]) => [id, somarPontos(obterConstrucoes(sala, id)) + j.pontosExtras])
+    [...sala.jogadores.entries()].map(([id, j]) => [id, somarPontos(obterConstrucoes(sala, id), obterConstrucoes(sala)) + j.pontosExtras])
   );
 }
 
@@ -387,6 +387,7 @@ function encerrarPartida(sala) {
 
   transmitir(sala, { tipo: "fim_de_jogo", placar, vencedores });
 
+  pararEventos(sala);
   salas.delete(sala.codigo);
   for (const jogador of sala.jogadores.values()) {
     jogador.ws.jogador = null;
@@ -458,6 +459,8 @@ function tratarEntrar(ws, msg) {
     if (!Number.isInteger(duracaoMin) || duracaoMin < DURACAO_MIN_MINUTOS || duracaoMin > DURACAO_MAX_MINUTOS) {
       return recusar(ws, `A duração da partida deve ser um inteiro entre ${DURACAO_MIN_MINUTOS} e ${DURACAO_MAX_MINUTOS} minutos.`);
     }
+    const eventos = lerConfigDeEventos(msg.eventos);
+    if (eventos.erro) return recusar(ws, eventos.erro);
     const duracaoMs = (duracaoMin * 60000) / ESCALA_TEMPO;
     const seed = resolverSeed(msg.seed);
     sala = {
@@ -470,6 +473,7 @@ function tratarEntrar(ws, msg) {
       fimEm: Date.now() + duracaoMs,
       temporizador: null,
       alteracoes: new Map(),
+      eventos: { ...eventos, timer: null, historico: [] }, // eventos naturais (ver seção própria); historico = só os de umidade
       jogadores: new Map(),
       construcoes: new Map(),
       construcoesPorPosicao: new Map(),
@@ -479,6 +483,7 @@ function tratarEntrar(ws, msg) {
     gerarEstruturasNaturais(sala);
     salas.set(codigo, sala);
     sala.temporizador = setTimeout(() => encerrarPartida(sala), duracaoMs); // o tempo começa agora
+    agendarEvento(sala);
     papel = "host";
   } else {
     if (sala.jogadores.size >= MAX_JOGADORES_POR_SALA) {
@@ -528,6 +533,8 @@ function tratarEntrar(ws, msg) {
     construcoes: obterConstrucoes(sala).map((c) => visivelPara(c, id)),
     alteracoes: listarAlteracoes(sala),
     decoracoes: listarDecoracoes(sala),
+    eventos: sala.eventos.historico, // chuvas e tempestades já ocorridas (o cliente refaz os biomas)
+    eventosNaturais: sala.eventos.ativo,
     pontos: calcularPontos(sala)
   });
   if (blocoMudou) transmitir(sala, { tipo: "bloco_alterado", x: bloco.x, y: bloco.y, conteudo: "nada" }, id);
@@ -551,6 +558,7 @@ function sairDaSala(ws) {
 
   if (jogador.id === sala.hostId) {
     clearTimeout(sala.temporizador);
+    pararEventos(sala);
     salas.delete(sala.codigo);
     for (const outro of sala.jogadores.values()) {
       outro.ws.jogador = null;
@@ -638,7 +646,7 @@ function tratarConstruir(ws, msg) {
 }
 
 /** Devolve a construção do bloco atual se ela for do jogador (ou nega o pedido). */
-function obterConstrucaoDoJogador(ws) {
+function obterConstrucaoDoJogador(ws, { aceitaDanificada = false } = {}) {
   const { jogador, sala } = ws;
   const construcao = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
   if (!construcao) {
@@ -651,6 +659,10 @@ function obterConstrucaoDoJogador(ws) {
   }
   if (construcao.donoId !== jogador.id) {
     negar(ws, `Esta construção pertence a ${construcao.donoNome}.`);
+    return null;
+  }
+  if (construcao.danificada && !aceitaDanificada) {
+    negar(ws, "Esta construção foi danificada: conserte-a primeiro.");
     return null;
   }
   return construcao;
@@ -885,7 +897,7 @@ function obterArmazemDoPedido(ws, msg) {
   const { jogador, sala } = ws;
   if (msg.armazem !== undefined) {
     const remoto = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.armazem);
-    if (!remoto?.slots || !temMelhoria(remoto, "extensao") || !remoto.extensaoAtiva) {
+    if (!remoto?.slots || !temMelhoria(remoto, "extensao") || !remoto.extensaoAtiva || remoto.danificada) {
       negar(ws, "Este armazém não está disponível pela Extensão inteligente.");
       return null;
     }
@@ -895,6 +907,10 @@ function obterArmazemDoPedido(ws, msg) {
   const construcao = sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y));
   if (!construcao || !CONSTRUCOES[construcao.tipo].compartilhado) {
     negar(ws, "Não há armazém neste bloco.");
+    return null;
+  }
+  if (construcao.danificada) {
+    negar(ws, "Este armazém foi danificado e precisa ser consertado pelo dono.");
     return null;
   }
   if (temMelhoria(construcao, "cofre") && construcao.donoId !== jogador.id) {
@@ -953,6 +969,101 @@ function tratarRetirar(ws, msg) {
   enviar(ws, { tipo: "acao_ok", item: slot.item, qtd: slot.qtd });
 }
 
+/* ============================ EVENTOS NATURAIS ============================ */
+
+/** Lê as opções do host: { ativo, min, max } (segundos) → { ativo, minSeg, maxSeg } ou { erro }. */
+function lerConfigDeEventos(opcoes) {
+  if (!opcoes?.ativo) return { ativo: false };
+  const { min: limiteMin, max: limiteMax } = EVENTOS_NATURAIS.limiteSeg;
+  const minSeg = Number(opcoes.min);
+  const maxSeg = Number(opcoes.max);
+  if (!Number.isFinite(minSeg) || !Number.isFinite(maxSeg) || minSeg < limiteMin || maxSeg > limiteMax) {
+    return { erro: `O intervalo dos eventos naturais deve ficar entre ${limiteMin} e ${limiteMax} segundos.` };
+  }
+  if (minSeg > maxSeg) return { erro: "No intervalo dos eventos naturais, o mínimo não pode passar do máximo." };
+  return { ativo: true, minSeg, maxSeg };
+}
+
+/** Marca o próximo evento: daqui a um tempo aleatório entre minSeg e maxSeg. Nem todo sorteio vira evento. */
+function agendarEvento(sala) {
+  if (!sala.eventos.ativo) return;
+  const seg = sala.eventos.minSeg + Math.random() * (sala.eventos.maxSeg - sala.eventos.minSeg);
+  sala.eventos.timer = setTimeout(() => {
+    if (salas.get(sala.codigo) !== sala) return;
+    const chance = process.env.EVENTO_CHANCE !== undefined ? Number(process.env.EVENTO_CHANCE) : EVENTOS_NATURAIS.chance;
+    if (Math.random() < chance) dispararEvento(sala);
+    agendarEvento(sala);
+  }, (seg * 1000) / ESCALA_TEMPO);
+}
+
+function pararEventos(sala) {
+  clearTimeout(sala.eventos?.timer);
+}
+
+/** Sorteia o canto de uma área `lado`×`lado` que cabe inteira no mapa. */
+function sortearArea(sala, lado) {
+  const l = Math.min(lado, sala.tamanho);
+  return {
+    x: Math.floor(Math.random() * (sala.tamanho - l + 1)),
+    y: Math.floor(Math.random() * (sala.tamanho - l + 1)),
+    lado: l
+  };
+}
+
+/** Faz acontecer um evento natural (o tipo é sorteado se não for informado) e avisa todos da sala. */
+function dispararEvento(sala, tipo = process.env.EVENTO_FORCADO) {
+  const tipos = Object.keys(EVENTOS_NATURAIS.tipos);
+  tipo = tipos.includes(tipo) ? tipo : tipos[Math.floor(Math.random() * tipos.length)];
+  const regra = EVENTOS_NATURAIS.tipos[tipo];
+  const area = sortearArea(sala, regra.lado);
+  const aviso = { tipo: "evento_natural", evento: tipo, ...area };
+
+  if (regra.umidade !== undefined) { // chuva e tempestade
+    const evento = { evento: tipo, ...area, delta: regra.umidade };
+    aplicarUmidade(sala.matriz, area.x, area.y, area.lado, regra.umidade);
+    sala.eventos.historico.push(evento);
+    aviso.delta = regra.umidade;
+  } else if (tipo === "terremoto") {
+    aviso.danificadas = [];
+    for (const c of obterConstrucoes(sala)) {
+      const dentro = c.x >= area.x && c.x < area.x + area.lado && c.y >= area.y && c.y < area.y + area.lado;
+      if (!dentro || c.natural || c.tipo === "casa" || c.donoId == null || c.danificada) continue;
+      const { min, max } = regra.conserto;
+      c.danificada = true;
+      c.conserto = {
+        madeira: min + Math.floor(Math.random() * (max - min + 1)),
+        pedra: min + Math.floor(Math.random() * (max - min + 1))
+      };
+      aviso.danificadas.push({ id: c.id, conserto: c.conserto });
+    }
+  } else if (tipo === "queimada") {
+    aviso.alteracoes = [];
+    aviso.decoracoesRemovidas = [];
+    for (let y = area.y; y < area.y + area.lado; y++) {
+      for (let x = area.x; x < area.x + area.lado; x++) {
+        if (sala.construcoesPorPosicao.has(chavePosicao(x, y))) continue; // construções resistem ao fogo
+        if (limparConteudo(sala, x, y)) aviso.alteracoes.push({ x, y, conteudo: "nada" });
+        if (sala.decoracoes.delete(chavePosicao(x, y))) aviso.decoracoesRemovidas.push({ x, y });
+      }
+    }
+  }
+  transmitir(sala, aviso);
+  return aviso;
+}
+
+/** { tipo: "consertar" }: o dono, em pé na construção danificada, a conserta (o custo é cobrado pelo cliente). */
+function tratarConsertar(ws) {
+  if (!ws.jogador || !ws.sala) return;
+  const construcao = obterConstrucaoDoJogador(ws, { aceitaDanificada: true });
+  if (!construcao) return;
+  if (!construcao.danificada) return negar(ws, "Esta construção não está danificada.");
+
+  delete construcao.danificada;
+  delete construcao.conserto;
+  transmitir(ws.sala, { tipo: "construcao_consertada", id: construcao.id });
+  enviar(ws, { tipo: "acao_ok" });
+}
+
 /**
  * { tipo: "carta_enviar", para, msg }: o jogador, em pé no PRÓPRIO correio, manda uma carta para a casa de outro
  * jogador. O servidor só confere e repassa ({ tipo: "carta_recebida", deId, de, msg }); quem recebe a guarda na casa.
@@ -969,6 +1080,7 @@ function tratarCartaEnviar(ws, msg) {
   if (!correio || correio.tipo !== "correio" || correio.donoId !== jogador.id) {
     return negar(ws, "Você precisa estar no seu correio para enviar cartas.");
   }
+  if (correio.danificada) return negar(ws, "O correio foi danificado: conserte-o primeiro.");
   const destino = sala.jogadores.get(msg.para);
   if (!destino || destino.id === jogador.id) return negar(ws, "Escolha outro jogador que esteja na sala.");
   const texto = textoDaCarta(msg.msg);
@@ -1001,7 +1113,7 @@ function tratarDepositoRemoto(ws, msg) {
   if (!jogador || !sala) return;
 
   const guardados = {};
-  const armazem = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.armazem && c.slots);
+  const armazem = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.armazem && c.slots && !c.danificada);
   if (armazem) {
     for (const [item, qtd] of Object.entries(msg.itens ?? {})) {
       if (!Object.hasOwn(ITENS, item) || ITENS[item].naoEmpilha || !Number.isInteger(qtd) || qtd < 1 || qtd > 200) continue;
@@ -1024,7 +1136,7 @@ function tratarAterro(ws, msg) {
   if (!jogador || !sala) return;
 
   const construcao = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.id && c.tipo === "aterro");
-  if (!construcao) return;
+  if (!construcao || construcao.danificada) return;
 
   const def = CONSTRUCOES.aterro;
   const maximo = slotsDaConstrucao(construcao) * MAX_POR_SLOT * maiorPontoPorUnidadeNoAterro();
@@ -1069,6 +1181,7 @@ function tratarSaqueIniciar(ws, msg) {
   const meuAcampamento = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.acampamento && c.tipo === "acampamento");
   const alvo = obterConstrucoes(sala).find((c) => c.id === msg.alvo);
   if (!meuAcampamento || !alvo || alvo.donoId === jogador.id) return negar(ws, "Alvo inválido.");
+  if (meuAcampamento.danificada) return negar(ws, "Seu acampamento foi danificado: conserte-o primeiro.");
   if (msg.missao !== "saqueadores" && msg.missao !== "guerreiros") return negar(ws, "Missão inválida.");
 
   if (estaProtegida(alvo)) return negar(ws, "Esta construção tem Proteção contra roubos e não pode ser alvo.");
@@ -1156,7 +1269,7 @@ function tratarExplorar(ws, msg) {
   if (!jogador || !sala) return;
 
   const camp = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.acampamento && c.tipo === "acampamento");
-  if (!camp || !Number.isInteger(msg.x) || !Number.isInteger(msg.y)) return;
+  if (!camp || camp.danificada || !Number.isInteger(msg.x) || !Number.isInteger(msg.y)) return;
 
   const { x, y } = msg;
   const dx = x - camp.x;
@@ -1242,6 +1355,7 @@ wss.on("connection", (ws) => {
       case "construir": tratarConstruir(ws, msg); break;
       case "coletar": tratarColetar(ws, msg); break;
       case "melhorar": tratarMelhorar(ws, msg); break;
+      case "consertar": tratarConsertar(ws); break;
       case "extensao": tratarExtensao(ws, msg); break;
       case "saque_iniciar": tratarSaqueIniciar(ws, msg); break;
       case "armazem_deposito": tratarDepositoRemoto(ws, msg); break;

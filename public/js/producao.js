@@ -165,6 +165,7 @@ export function produzir(agora = Date.now()) {
   if (!estaAtivo()) return;
 
   for (const construcao of obterConstrucoes(obterMeuId())) {
+    if (construcao.danificada) continue; // terremoto: não produz nem transporta até ser consertada
     const def = CONSTRUCOES[construcao.tipo];
     const producao = producaoAtiva(construcao);
     if (producao) produzirConstrucao(construcao, producao, agora);

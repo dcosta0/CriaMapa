@@ -270,13 +270,14 @@ export function melhorar() {
   const def = CONSTRUCOES[construcao.tipo];
   const atual = def.niveis[construcao.nivel - 1];
   const proximo = def.niveis[construcao.nivel];
+  const novoNivel = construcao.nivel + 1; // guardado antes: o aviso do servidor pode atualizar construcao.nivel antes da confirmação
 
   solicitarAoServidor({ tipo: "melhorar" }, () => {
     pagar(proximo.custo, bloco);
     if (proximo.slots) obterArmazenamento(construcao.id)?.ampliar(slotsDaConstrucao(construcao));
     registrarMelhoria();
     mostrarToast(
-      `⬆️ ${def.nome} agora no nível ${construcao.nivel + 1}! +${proximo.pontos - atual.pontos} pontos`
+      `⬆️ ${def.nome} agora no nível ${novoNivel}! +${proximo.pontos - atual.pontos} pontos`
     );
   });
 }
@@ -315,6 +316,28 @@ export function comprarMelhoria(melhoria, aoComprar = null) {
     aoComprar?.();
     registrarMelhoria();
     mostrarToast(`${melhoria.icone} ${melhoria.nome} adicionada! +${melhoria.pontos} pontos`);
+  });
+}
+
+/** Motivo pelo qual NÃO dá para consertar a construção do bloco (ou null): faltam materiais. */
+export function motivoBloqueioConserto(bloco) {
+  const falta = calcularFalta(bloco.construcao.conserto ?? {}, bloco);
+  return falta.length ? `Faltam: ${formatarFalta(falta)}` : null;
+}
+
+/** Conserta a construção danificada (do próprio jogador) do bloco atual; o custo foi sorteado no terremoto. */
+export function consertarConstrucaoDoBloco() {
+  const bloco = obterBlocoAtual();
+  const construcao = bloco?.construcao;
+  if (!construcao || construcao.donoId !== obterMeuId() || !construcao.danificada) return;
+
+  const motivo = motivoBloqueioConserto(bloco);
+  if (motivo) return mostrarToast(`🔒 ${motivo}`);
+
+  const custo = { ...construcao.conserto }; // o aviso de "consertada" pode chegar antes da confirmação e apagar o custo
+  solicitarAoServidor({ tipo: "consertar" }, () => {
+    pagar(custo, bloco);
+    mostrarToast(`🔧 ${CONSTRUCOES[construcao.tipo].nome} consertada!`);
   });
 }
 
