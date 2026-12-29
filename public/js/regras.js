@@ -288,7 +288,8 @@ export function sortearUnidadesDoSaque(slots, max) {
 /** Guerreiros podem destruir? Construção de outro jogador, que não seja casa nem natural, fora de bioma de oceano. */
 export function podeSerAtacada(construcao, bioma) {
   if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
-  return !!CONSTRUCOES[construcao.tipo] && bioma !== "OCEANO";
+  const def = CONSTRUCOES[construcao.tipo];
+  return !!def && !def.semAtaque && bioma !== "OCEANO";
 }
 
 /* ============================== EXPLORADORES ============================== */

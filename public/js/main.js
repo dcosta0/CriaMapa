@@ -211,6 +211,14 @@ function tratarMensagem(msg) {
       atualizarPaineisDoBloco();
       break;
 
+    case "desafios_atualizados":
+      jogo.definirDesafios(msg.desafios);
+      if (msg.concluidoPorId !== jogo.obterMeuId()) {
+        ui.mostrarToast(`🎯 ${msg.concluidoPor} concluiu o desafio ${msg.indice + 1} do mercado: ele foi trocado por outro.`);
+      }
+      atualizarPaineisDoBloco();
+      break;
+
     case "evento_natural":
       aoEventoNatural(msg);
       break;
@@ -321,6 +329,7 @@ function aoEntrarNaSala(msg) {
   inventario.limparInventarios();
   refinaria.limparRefinarias();
   habilidades.reiniciarHabilidades();
+  inventario.inventarioJogador.adicionar("mercado_desafios", 1); // todo jogador começa com um mercado de desafios
 
   // Sala chamada "teste": recursos ilimitados e todas as habilidades concluídas
   const modoTeste = String(msg.sala ?? "").trim().toLowerCase() === "teste";

@@ -70,7 +70,7 @@ import { gerarMundo, aplicarUmidade } from "./public/js/mundo.js";
 import {
   ESPERA_PASSO_MS, ESPERA_PASSO_SAPATO_MS, ESPERA_PASSO_OCEANO_MS,
   CHANCE_ESTRUTURA_NATURAL, SLOTS_ESTRUTURA_NATURAL, TESOURO_NATURAL, SAQUE, GUERREIROS, EXPLORADORES,
-  MAX_DECORACOES_POR_BLOCO, EVENTOS_NATURAIS
+  MAX_DECORACOES_POR_BLOCO, EVENTOS_NATURAIS, MERCADO_DESAFIOS
 } from "./public/js/config.js";
 import {
   CONSTRUCOES, ITENS, MAX_POR_SLOT, MAX_CARACTERES_CARTA, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
@@ -473,6 +473,7 @@ function tratarEntrar(ws, msg) {
       fimEm: Date.now() + duracaoMs,
       temporizador: null,
       alteracoes: new Map(),
+      desafios: [], proximoDesafio: 1, // mercado de desafios: iguais para todos os jogadores da sala
       eventos: { ...eventos, timer: null, historico: [] }, // eventos naturais (ver seção própria); historico = só os de umidade
       jogadores: new Map(),
       construcoes: new Map(),
@@ -483,6 +484,7 @@ function tratarEntrar(ws, msg) {
     gerarEstruturasNaturais(sala);
     salas.set(codigo, sala);
     sala.temporizador = setTimeout(() => encerrarPartida(sala), duracaoMs); // o tempo começa agora
+    while (sala.desafios.length < MERCADO_DESAFIOS.quantos) sala.desafios.push(sortearDesafio(sala));
     agendarEvento(sala);
     papel = "host";
   } else {
@@ -535,6 +537,7 @@ function tratarEntrar(ws, msg) {
     decoracoes: listarDecoracoes(sala),
     eventos: sala.eventos.historico, // chuvas e tempestades já ocorridas (o cliente refaz os biomas)
     eventosNaturais: sala.eventos.ativo,
+    desafios: sala.desafios,
     pontos: calcularPontos(sala)
   });
   if (blocoMudou) transmitir(sala, { tipo: "bloco_alterado", x: bloco.x, y: bloco.y, conteudo: "nada" }, id);
@@ -969,6 +972,51 @@ function tratarRetirar(ws, msg) {
   enviar(ws, { tipo: "acao_ok", item: slot.item, qtd: slot.qtd });
 }
 
+/* ========================== MERCADO DE DESAFIOS ========================== */
+
+/** Sorteia `quantidade` itens diferentes de uma lista de ids, cada um com 1 a `maxQtd` unidades. */
+function sortearPilhas(ids, maxItens, maxQtd) {
+  const embaralhados = [...ids].sort(() => Math.random() - 0.5);
+  const quantos = 1 + Math.floor(Math.random() * Math.min(maxItens, embaralhados.length));
+  return embaralhados.slice(0, quantos).map((item) => ({ item, qtd: 1 + Math.floor(Math.random() * maxQtd) }));
+}
+
+/** Um desafio novo: { id, pedidos: [{ item, qtd }], pontos, recompensa: [{ item, qtd }] }. */
+function sortearDesafio(sala) {
+  const cfg = MERCADO_DESAFIOS;
+  const pedidos = sortearPilhas(Object.keys(cfg.itens), cfg.maxItens, cfg.maxQtd);
+  const valor = pedidos.reduce((soma, p) => soma + p.qtd * cfg.itens[p.item], 0);
+  return {
+    id: sala.proximoDesafio++,
+    pedidos,
+    pontos: Math.max(1, Math.round(valor * cfg.pontosPorValor)),
+    recompensa: sortearPilhas(cfg.recompensa.itens, cfg.recompensa.maxItens, cfg.recompensa.maxQtd)
+  };
+}
+
+/**
+ * { tipo: "desafio_entregar", id }: o jogador, em pé no PRÓPRIO mercado de desafios, conclui um desafio
+ * (o cliente cobra os itens pedidos e entrega a recompensa). O servidor paga os pontos e troca o desafio
+ * por outro, para todos. Se outro jogador concluiu o mesmo desafio antes, o pedido é negado.
+ */
+function tratarDesafio(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+  const mercado = obterConstrucaoDoJogador(ws);
+  if (!mercado) return;
+  if (mercado.tipo !== "mercado_desafios") return negar(ws, "Você precisa estar no seu mercado de desafios.");
+
+  const indice = sala.desafios.findIndex((d) => d.id === msg.id);
+  if (indice < 0) return negar(ws, "Este desafio já foi concluído por outro jogador.");
+
+  const desafio = sala.desafios[indice];
+  sala.desafios[indice] = sortearDesafio(sala);
+  jogador.pontosExtras += desafio.pontos;
+  transmitirPontos(sala);
+  transmitir(sala, { tipo: "desafios_atualizados", desafios: sala.desafios, indice, concluidoPor: jogador.nome, concluidoPorId: jogador.id });
+  enviar(ws, { tipo: "acao_ok", pontos: desafio.pontos, recompensa: desafio.recompensa });
+}
+
 /* ============================ EVENTOS NATURAIS ============================ */
 
 /** Lê as opções do host: { ativo, min, max } (segundos) → { ativo, minSeg, maxSeg } ou { erro }. */
@@ -1356,6 +1404,7 @@ wss.on("connection", (ws) => {
       case "coletar": tratarColetar(ws, msg); break;
       case "melhorar": tratarMelhorar(ws, msg); break;
       case "consertar": tratarConsertar(ws); break;
+      case "desafio_entregar": tratarDesafio(ws, msg); break;
       case "extensao": tratarExtensao(ws, msg); break;
       case "saque_iniciar": tratarSaqueIniciar(ws, msg); break;
       case "armazem_deposito": tratarDepositoRemoto(ws, msg); break;

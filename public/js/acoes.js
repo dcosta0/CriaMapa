@@ -21,9 +21,9 @@ import {
 } from "./config.js";
 import { acaoCombinaComBloco, sortearRaro, chanceDeDestruir, temMelhoria } from "./regras.js";
 import { sortearInteiro } from "./util.js";
-import { inventarioJogador } from "./inventario.js";
+import { inventarioJogador, obterArmazenamento } from "./inventario.js";
 import {
-  obterBlocoAtual, obterMeuId, obterConstrucoes, obterMinhaCasa, obterDecoracoes, descreverNesteBloco, avaliarColocacao, temOceanoPertoDeMim, obterConstrucaoPorId
+  obterBlocoAtual, obterMeuId, obterConstrucoes, obterMinhaCasa, obterDecoracoes, descreverNesteBloco, avaliarColocacao, temOceanoPertoDeMim, obterConstrucaoPorId, obterDesafios
 } from "./jogo.js";
 import { receitaLiberada, missaoNatalDisponivel, registrarArvoreDecorada } from "./habilidades.js";
 import {
@@ -474,6 +474,39 @@ function fabricarDaReceita(receita) {
   mostrarToast(`🔨 ${ITENS[receita.item].nome} fabricado!`);
 }
 
+/** Mercado de desafios: uma ação por desafio (os mesmos para todos os jogadores). */
+function criarSecaoDoMercadoDeDesafios(aguardando) {
+  const botoes = obterDesafios().map((desafio, i) => criarBotao({
+    icone: "🎯", nome: `Desafio ${i + 1}: +${desafio.pontos} pontos`,
+    descricao: `Entregue: ${formatarItens(Object.fromEntries(desafio.pedidos.map((p) => [p.item, p.qtd])))}`,
+    detalhe: `Recebe: ${desafio.pontos} pontos + ${formatarItens(Object.fromEntries(desafio.recompensa.map((p) => [p.item, p.qtd])))}`,
+    motivo: aguardando ? "Aguardando o servidor…" : faltaNoInventario(Object.fromEntries(desafio.pedidos.map((p) => [p.item, p.qtd]))),
+    aoClicar: () => entregarDesafio(desafio)
+  }));
+  return criarSecao("🎯 Mercado de desafios", botoes);
+}
+
+/** Entrega os itens de um desafio: o servidor paga os pontos; aqui saem os itens pedidos e entra a recompensa. */
+function entregarDesafio(desafio) {
+  const custo = Object.fromEntries(desafio.pedidos.map((p) => [p.item, p.qtd]));
+  if (faltaNoInventario(custo)) return;
+  solicitarAoServidor({ tipo: "desafio_entregar", id: desafio.id }, (resp) => {
+    pagarMissao(custo);
+    const sobras = [];
+    for (const { item, qtd } of resp.recompensa ?? desafio.recompensa) {
+      const resto = inventarioJogador.adicionar(item, qtd);
+      if (resto > 0) sobras.push([item, resto]);
+    }
+    // o que não coube no inventário vai para a casa
+    const casa = obterMinhaCasa();
+    const armazem = casa && obterArmazenamento(casa.id);
+    const perdidos = sobras.filter(([item, resto]) => !armazem || armazem.adicionar(item, resto) > 0);
+    mostrarToast(`🎯 Desafio concluído! +${resp.pontos} pontos e ${formatarItens(Object.fromEntries(desafio.recompensa.map((p) => [p.item, p.qtd])))}` +
+      (sobras.length ? " (o que não coube no inventário foi para a casa)" : "") +
+      (perdidos.length ? " — parte da recompensa se perdeu por falta de espaço!" : ""));
+  });
+}
+
 /** Ação do correio: abre o painel de escrita de cartas (que só existe em pé no próprio correio). */
 function criarSecaoDoCorreio() {
   return criarSecao("📮 Correio", [criarBotao({
@@ -896,6 +929,7 @@ export function atualizarAcoes() {
     if (construcao.tipo === "acampamento") elementos.push(...criarSecoesDoAcampamento(construcao, bloco, aguardando));
     if (construcao.tipo === "bazar") elementos.push(criarSecaoDoBazar(aguardando));
     if (construcao.tipo === "correio") elementos.push(criarSecaoDoCorreio());
+    if (construcao.tipo === "mercado_desafios") elementos.push(criarSecaoDoMercadoDeDesafios(aguardando));
     if (construcao.tipo === "oficina") elementos.push(...criarSecoesDaOficina(construcao, bloco, aguardando));
     const viagem = descreverViagem(construcao.id);
     if (viagem) elementos.push(criarNota(viagem));

@@ -59,7 +59,7 @@ let estado = estadoInicial();
 /** Começa a partida com os dados enviados pelo servidor (gera o mundo localmente). */
 export function iniciarJogo({
   seed, tamanho, meuId, hostId, jogadores,
-  construcoes = [], alteracoes = [], decoracoes = [], eventos = [], pontos = {}, restanteMs = 0
+  construcoes = [], alteracoes = [], decoracoes = [], eventos = [], desafios = [], pontos = {}, restanteMs = 0
 }) {
   estado = {
     ...estadoInicial(),
@@ -73,6 +73,7 @@ export function iniciarJogo({
     fimEm: Date.now() + restanteMs
   };
   eventos.forEach((e) => aplicarUmidade(estado.matriz, e.x, e.y, e.lado, e.delta)); // chuvas e tempestades já ocorridas
+  estado.desafios = desafios;
   alteracoes.forEach((a) => { estado.matriz[a.y][a.x].conteudo = a.conteudo; });
   construcoes.forEach(guardarConstrucao);
   decoracoes.forEach((d) => estado.decoracoes.set(chave(d.x, d.y), [...d.itens]));
@@ -213,6 +214,15 @@ export function consertarConstrucao(id) {
   delete construcao.danificada;
   delete construcao.conserto;
   renderizarGrade();
+}
+
+/** Desafios atuais do mercado de desafios (iguais para todos os jogadores). */
+export function obterDesafios() {
+  return estado.desafios ?? [];
+}
+
+export function definirDesafios(desafios) {
+  estado.desafios = desafios;
 }
 
 /** As decorações de um bloco mudaram (lista completa vinda do servidor). */

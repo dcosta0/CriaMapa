@@ -178,7 +178,8 @@ export const ITENS = {
   cadeado:    { nome: "Cadeado",       icone: "🔒" },
   wifi:       { nome: "Wi-Fi",         icone: "📶" },
   oficina:    { nome: "Oficina",       icone: "🔧" },
-  moinho:     { nome: "Moinho",        icone: "🌬️" }
+  moinho:     { nome: "Moinho",        icone: "🌬️" },
+  mercado_desafios: { nome: "Mercado de desafios", icone: "🎯" }
 };
 
 /** Chance de uma pedra rara/joia rara ao quebrar pedra com a picareta. */
@@ -483,6 +484,12 @@ export const CONSTRUCOES = {
     // 4 espaços só de coleta: é onde chegam as cartas devolvidas (casa do destinatário cheia)
     niveis: [{ slots: 4, pontos: 50 }]
   },
+  mercado_desafios: {
+    nome: "Mercado de desafios", icone: "🎯", destruivel: true, item: "mercado_desafios", semMelhoria: true,
+    semSaque: true, semAtaque: true, // nenhum acampamento pode saquear nem atacar
+    descricao: "Troca pilhas de itens por pontos (e alguns itens de volta). Os desafios são os mesmos para todos os jogadores.",
+    niveis: [{ pontos: 0 }]
+  },
   moinho: {
     nome: "Moinho", icone: "🌬️", destruivel: true, item: "moinho",
     descricao: "Rende pontos a mais por cada plantação ou fazenda por perto (de qualquer jogador). Em um rio já nasce no nível 2.",
@@ -613,6 +620,31 @@ export const RECEITAS_OFICINA = {
   engrenagem: { item: "engrenagem", tipo: "util", custo: { ferro_cozido: 2 },                       descricao: "Peça mecânica." },
   cadeado:    { item: "cadeado",    tipo: "util", custo: { ferro_cozido: 2, pedra_rara: 1 },        descricao: "Tranca bem segura." },
   wifi:       { item: "wifi",       tipo: "util", custo: { pedra_rara: 1, cobre_cozido: 5 },        descricao: "Conexão sem fio." }
+};
+
+/**
+ * Mercado de desafios: todo jogador começa com 1 (item no inventário, para colocar em qualquer bloco "nada").
+ * Há `quantos` desafios por vez, IGUAIS para todos os jogadores da sala. Cada desafio pede de 1 a `maxItens`
+ * itens diferentes, de 1 a `maxQtd` unidades de cada, e dá pontos + itens de volta. Quem conclui um desafio
+ * ganha os pontos e ele é trocado por outro sorteado para todos.
+ *   itens             itens que podem ser pedidos e o valor de cada um (os pontos = valor total × pontosPorValor)
+ *   recompensa        itens de volta: de 1 a `maxItens` diferentes, de 1 a `maxQtd` de cada, sorteados entre `itens`
+ */
+export const MERCADO_DESAFIOS = {
+  quantos: 3,
+  maxItens: 5,
+  maxQtd: 20,
+  pontosPorValor: 1,
+  itens: {
+    madeira: 1, pedra: 1, peixe: 1, carne: 1, fruta: 1, cacto: 1, areia: 1, gelo: 1, pele: 1, vidro: 1,
+    refeicao: 3, tinta: 3, carvao: 2, ferro: 4, cobre: 4, ferro_cozido: 6, cobre_cozido: 6,
+    pedra_rara: 10, joia_rara: 12
+  },
+  recompensa: {
+    maxItens: 3,
+    maxQtd: 5,
+    itens: ["madeira", "pedra", "peixe", "carne", "fruta", "cacto", "areia", "gelo", "pele", "vidro", "carvao", "ferro", "cobre"]
+  }
 };
 
 /** Transporte automático das melhorias "Descarte inteligente" (pedreira) e "Destino inteligente" (fazenda). */
