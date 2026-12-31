@@ -359,7 +359,10 @@ export function motivoBloqueioDestruir(bloco) {
 
   if (construcao.slots?.length) return "Esvazie o armazém antes de destruir.";
   if (saqueEmAndamento(construcao.id)) return "Os saqueadores ainda estão em missão.";
+<<<<<<< HEAD
   if (transporteEmAndamento(construcao.id)) return "A montaria ainda está transportando itens desta construção.";
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   const armazenamento = obterArmazenamento(construcao.id);
   if (armazenamento && !armazenamento.estaVazio()) return "Esvazie o armazenamento antes de destruir.";
   const refinaria = obterRefinaria(construcao.id);

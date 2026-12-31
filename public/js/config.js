@@ -167,6 +167,7 @@ export const ITENS = {
   tulipa:     { nome: "Tulipa",        icone: "🌷", decoracao: true },
   rosa:       { nome: "Rosa",          icone: "🌹", decoracao: true },
   margarida:  { nome: "Margarida",     icone: "🌼", decoracao: true },
+<<<<<<< HEAD
   bussola:    { nome: "Bússola",       icone: "🧭" },
   // Correio: a carta guarda a mensagem no próprio slot ({ item: "carta", qtd: 1, carta: { de, deId, msg } }), por isso não empilha
   correio:    { nome: "Correio",       icone: "📮" },
@@ -180,6 +181,9 @@ export const ITENS = {
   oficina:    { nome: "Oficina",       icone: "🔧" },
   moinho:     { nome: "Moinho",        icone: "🌬️" },
   mercado_desafios: { nome: "Mercado de desafios", icone: "🎯" }
+=======
+  bussola:    { nome: "Bússola",       icone: "🧭" }
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 };
 
 /** Chance de uma pedra rara/joia rara ao quebrar pedra com a picareta. */
@@ -437,6 +441,7 @@ export const CONSTRUCOES = {
     ]
   },
   fazenda: {
+<<<<<<< HEAD
     nome: "Fazenda", icone: "🐄", destruivel: true, item: "fazenda", soColeta: true,
     nomeNivel: "Melhorar produção",
     melhorias: [
@@ -461,6 +466,21 @@ export const CONSTRUCOES = {
       { slots: 4, pontos: 100, intervaloSeg: 6, custo: { madeira: 10, carne: 6, fruta: 4 } },
       { slots: 4, pontos: 160, intervaloSeg: 4, custo: { madeira: 20, carne: 12, fruta: 8, pedra_rara: 1 } }
     ]
+=======
+    nome: "Fazenda", icone: "🐄", destruivel: true, item: "fazenda", semMelhoria: true, soColeta: true,
+    descricao: "Produz carne, frutas ou madeira sozinha. Só em planície, floresta ou praia.",
+    biomasPermitidos: ["PLANICIE", "FLORESTA", "PRAIA"],
+    // Cada ciclo: carne, fruta ou madeira com chance igual (33% cada); o 1% restante rende peixe
+    producao: {
+      tabela: [
+        { item: "carne",   peso: 33, min: 1, max: 1 },
+        { item: "fruta",   peso: 33, min: 1, max: 2 },
+        { item: "madeira", peso: 33, min: 1, max: 2 },
+        { item: "peixe",   peso: 1,  min: 1, max: 2 }
+      ]
+    },
+    niveis: [{ slots: 4, pontos: 6, intervaloSeg: 8 }]
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   },
   acampamento: {
     nome: "Acampamento", icone: "⛺", destruivel: true, item: "acampamento", semMelhoria: true, soColeta: true,
@@ -468,6 +488,7 @@ export const CONSTRUCOES = {
     // Duas formas de fabricar 1 item "serviço" (escolhidas nas ações do acampamento)
     acampamento: { servicos: [{ custo: { refeicao: 2 } }, { custo: { fruta: 20 } }] },
     // 10 espaços só de coleta: é onde chega o que os saqueadores e exploradores trazem
+<<<<<<< HEAD
     niveis: [{ slots: 10, pontos: 40 }]
   },
   oficina: {
@@ -502,11 +523,18 @@ export const CONSTRUCOES = {
       { pontos: 30 },
       { pontos: 30, custo: { engrenagem: 1, pedra: 10 } }
     ]
+=======
+    niveis: [{ slots: 10, pontos: 4 }]
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   },
   bazar: {
     nome: "Bazar", icone: "🏪", destruivel: true, item: "bazar", semMelhoria: true,
     descricao: "Fabrica decorações e itens úteis, como a bússola.",
+<<<<<<< HEAD
     niveis: [{ pontos: 40 }]
+=======
+    niveis: [{ pontos: 4 }]
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   },
   refinaria: {
     nome: "Refinaria", icone: "🏭", destruivel: true, item: "refinaria", refinaria: true,
@@ -585,9 +613,12 @@ export const RECEITAS_ITENS = {
   fazenda:    { item: "fazenda",    custo: { madeira: 4, carne: 4, fruta: 2 },       descricao: "Construção que produz comida e madeira." },
   acampamento: { item: "acampamento", custo: { madeira: 15, carvao: 3 },           descricao: "Construção que cria serviços e envia saqueadores." },
   aterro:     { item: "aterro",     custo: { ferro: 2, pedra: 4 },                descricao: "Construção que destrói itens por pontos." },
+<<<<<<< HEAD
   oficina:    { item: "oficina",    custo: { ferro: 2, pedra: 5, picareta: 1 },   descricao: "Construção que repete a fabricação da casa nível 1 e, no nível 2, faz itens novos." },
   correio:    { item: "correio",    custo: { servico: 1, montaria: 1, madeira: 3 }, descricao: "Construção que entrega cartas às casas de outros jogadores." },
   moinho:     { item: "moinho",     custo: { madeira: 10, ferro_cozido: 2, cobre_cozido: 2 }, descricao: "Construção que rende pontos por plantações e fazendas por perto." },
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   bazar:      { item: "bazar",      custo: { madeira: 4, cacto: 4, gelo: 4 },   descricao: "Construção que fabrica decorações e a bússola." },
   refinaria:  { item: "refinaria",  custo: { pedra: 4, carvao: 2 },               descricao: "Construção que cozinha itens." },
   pedreira:   { item: "pedreira",   custo: { madeira: 10, pedra: 10 },  nivelCasa: 2, descricao: "Construção que produz pedra." },
@@ -695,6 +726,65 @@ export const EXPLORADORES = {
   arvore: [{ item: "madeira", min: 4, max: 8 }, { item: "fruta", min: 4, max: 10 }],
   animais: [{ item: "carne", min: 2, max: 4 }, { item: "pele", min: 2, max: 4 }],
   cacto: [{ item: "cacto", min: 2, max: 4 }]
+};
+
+/**
+ * O que o bazar fabrica (o material sai só do inventário). Cada receita faz 1 unidade.
+ *   tipo   "decoracao" (colocada nos blocos do mapa) ou "util"
+ *   unico  só fabrica se o jogador ainda não tiver um no inventário
+ */
+export const RECEITAS_BAZAR = {
+  girassol:  { item: "girassol",  tipo: "decoracao", custo: { fruta: 1 },                descricao: "Flor decorativa para qualquer bloco." },
+  presente:  { item: "presente",  tipo: "decoracao", custo: { tinta: 1, madeira: 1 },    descricao: "Presente decorativo (não é o da árvore natalina)." },
+  tulipa:    { item: "tulipa",    tipo: "decoracao", custo: { fruta: 1 },                descricao: "Flor decorativa para qualquer bloco." },
+  rosa:      { item: "rosa",      tipo: "decoracao", custo: { fruta: 1 },                descricao: "Flor decorativa para qualquer bloco." },
+  margarida: { item: "margarida", tipo: "decoracao", custo: { fruta: 1 },                descricao: "Flor decorativa para qualquer bloco." },
+  bussola:   { item: "bussola",   tipo: "util",      custo: { ferro_cozido: 2 }, unico: true,
+               descricao: "Com ela no inventário, o topo do mapa mostra a coordenada da sua casa." }
+};
+
+/** Máximo de decorações em um mesmo bloco (o canto do bloco só comporta poucos emojis). */
+export const MAX_DECORACOES_POR_BLOCO = 4;
+
+/**
+ * Saqueadores (ação do acampamento). Custam 1 serviço, andam até o alvo e voltam.
+ *   chanceSucesso  sorteada pelo servidor na hora do roubo (se falhar, não roubam nada)
+ *   maxUnidades    quantas unidades de itens aleatórios eles levam, no máximo
+ *   segPorBloco    tempo para andar 1 bloco (vale para saqueadores, guerreiros e exploradores)
+ */
+export const SAQUE = {
+  custo: { servico: 1 },
+  chanceSucesso: 0.75,
+  maxUnidades: 8,
+  segPorBloco: 1
+};
+
+/**
+ * Guerreiros (ação do acampamento): iguais aos saqueadores no trajeto, mas no lugar de roubar,
+ * DESTROEM a construção escolhida se o ataque der certo (os itens dela se perdem e o dono perde
+ * os pontos dela). Alvos: construções de outros jogadores, menos casas e menos as em bioma de oceano.
+ */
+export const GUERREIROS = {
+  custo: { servico: 3, lanca: 1, picareta: 1 },
+  chanceSucesso: 0.6
+};
+
+/**
+ * Exploradores (ação do acampamento): visitam os blocos em volta do acampamento (áreas 3x3, depois
+ * 4x4, 5x5 e 6x6), coletam e REMOVEM o que houver (pedra, árvore, animais) e voltam. Construções
+ * (de qualquer jogador, inclusive monumentos e templos) não são afetadas. Ao juntar
+ * `limiteUnidades` itens ou mais, param na hora e voltam.
+ *   picaretadas  quantos golpes de picareta dão em cada pedra (mesmos ganhos e chances de quebrar pedra)
+ *   arvore       sorteia UMA destas linhas por árvore (madeira ou fruta)
+ *   animais      todas estas linhas rendem juntas
+ */
+export const EXPLORADORES = {
+  custo: { servico: 1, picareta: 1, machado: 1 },
+  areas: [3, 4, 5, 6],
+  limiteUnidades: 30,
+  picaretadas: 2,
+  arvore: [{ item: "madeira", min: 4, max: 8 }, { item: "fruta", min: 4, max: 10 }],
+  animais: [{ item: "carne", min: 2, max: 4 }, { item: "pele", min: 2, max: 4 }]
 };
 
 /**

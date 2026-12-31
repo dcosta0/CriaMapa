@@ -59,7 +59,11 @@ let estado = estadoInicial();
 /** Começa a partida com os dados enviados pelo servidor (gera o mundo localmente). */
 export function iniciarJogo({
   seed, tamanho, meuId, hostId, jogadores,
+<<<<<<< HEAD
   construcoes = [], alteracoes = [], decoracoes = [], eventos = [], desafios = [], pontos = {}, restanteMs = 0
+=======
+  construcoes = [], alteracoes = [], decoracoes = [], pontos = {}, restanteMs = 0
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 }) {
   estado = {
     ...estadoInicial(),
@@ -176,6 +180,7 @@ export function alterarConteudo(x, y, conteudo) {
   renderizarGrade();
 }
 
+<<<<<<< HEAD
 /**
  * Aplica um evento natural vindo do servidor ({ evento, x, y, lado, ... }) e devolve um resumo:
  *   chuva/tempestade → { mudaram } blocos que mudaram de bioma (o conteúdo do bloco não muda)
@@ -225,6 +230,8 @@ export function definirDesafios(desafios) {
   estado.desafios = desafios;
 }
 
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 /** As decorações de um bloco mudaram (lista completa vinda do servidor). */
 export function atualizarDecoracoes(x, y, itens) {
   if (itens.length) estado.decoracoes.set(chave(x, y), [...itens]);

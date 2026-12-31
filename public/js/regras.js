@@ -249,12 +249,16 @@ export function sortearRaro() {
 export function podeSerSaqueada(construcao) {
   if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
   const def = CONSTRUCOES[construcao.tipo];
+<<<<<<< HEAD
   return !!def && !def.refinaria && !def.semSaque && slotsDaConstrucao(construcao) > 0;
 }
 
 /** A construção tem "Proteção contra roubos"? (vale só para missões que PARTEM depois da melhoria) */
 export function estaProtegida(construcao) {
   return temMelhoria(construcao, "protecao");
+=======
+  return !!def && !def.refinaria && !!def.niveis?.[0]?.slots;
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 }
 
 /**
@@ -288,12 +292,17 @@ export function sortearUnidadesDoSaque(slots, max) {
 /** Guerreiros podem destruir? Construção de outro jogador, que não seja casa nem natural, fora de bioma de oceano. */
 export function podeSerAtacada(construcao, bioma) {
   if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
+<<<<<<< HEAD
   const def = CONSTRUCOES[construcao.tipo];
   return !!def && !def.semAtaque && bioma !== "OCEANO";
+=======
+  return !!CONSTRUCOES[construcao.tipo] && bioma !== "OCEANO";
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 }
 
 /* ============================== EXPLORADORES ============================== */
 
+<<<<<<< HEAD
 /**
  * Os exploradores conseguem coletar este conteúdo neste bioma? (pedra em qualquer um; árvore e animais
  * onde existem as ações de cortar e caçar; no deserto a "árvore" é um cacto, que eles também coletam)
@@ -302,6 +311,12 @@ export function explorarPossivel(conteudo, bioma) {
   if (conteudo === "pedra") return true;
   if (conteudo === "arvore" && bioma === "DESERTO") return true;
   const id = (conteudo === "arvore" || conteudo === "arvore_umida") ? "cortar_arvore" : conteudo === "animais" ? "cacar" : null;
+=======
+/** Os exploradores conseguem coletar este conteúdo neste bioma? (pedra em qualquer um; árvore e animais onde existem as ações de cortar e caçar) */
+export function explorarPossivel(conteudo, bioma) {
+  if (conteudo === "pedra") return true;
+  const id = conteudo === "arvore" ? "cortar_arvore" : conteudo === "animais" ? "cacar" : null;
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   return !!id && ACOES_COLETA.find((a) => a.id === id).biomas.includes(bioma);
 }
 
@@ -327,14 +342,21 @@ export function sortearGanhosDoExplorador(conteudo, bioma) {
   const somar = (item, qtd) => { ganhos[item] = (ganhos[item] || 0) + qtd; };
 
   if (conteudo === "pedra") {
+<<<<<<< HEAD
     // Cada golpe sorteia como se o jogador quebrasse a pedra (mesmas chances de cobre, carvão, ferro e raros)
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     const picareta = ACOES_COLETA.find((a) => a.id === "minerar_pedra");
     for (let i = 0; i < EXPLORADORES.picaretadas; i++) {
       for (const [item, qtd] of Object.entries(sortearGanhosDaAcao(picareta))) somar(item, qtd);
     }
+<<<<<<< HEAD
   } else if (conteudo === "arvore" && bioma === "DESERTO") {
     for (const linha of EXPLORADORES.cacto) somar(linha.item, sortearInteiro(linha.min, linha.max));
   } else if (conteudo === "arvore" || conteudo === "arvore_umida") {
+=======
+  } else if (conteudo === "arvore") {
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     const linha = EXPLORADORES.arvore[Math.floor(Math.random() * EXPLORADORES.arvore.length)];
     somar(linha.item, sortearInteiro(linha.min, linha.max));
   } else {

@@ -7,7 +7,11 @@
  *   • pedreira → 10% poeira; nos outros 90% sorteia pedra, carvão, cobre, ferro, pedra rara
  *     ou joia rara conforme a tabela de pesos
  *   • plantação → 3 a 6 frutas por vez
+<<<<<<< HEAD
  *   • fazenda → 1 carne, 1–2 frutas, 1–2 madeiras ou 1 cavalo (24,75% cada); no 1% restante, 1–2 peixes
+=======
+ *   • fazenda → 1 carne, 1–2 frutas ou 1–2 madeiras (33% cada); no 1% restante, 1–2 peixes
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
  * Se o armazenamento estiver cheio, espera o próximo ciclo e tenta de novo. A exceção é a
  * POEIRA da pedreira: se os espaços fixos estiverem cheios, abre-se 1 espaço TEMPORÁRIO só
  * para ela, que some quando o jogador coleta a poeira.
@@ -106,7 +110,11 @@ function produzirConstrucao(construcao, producaoDaConstrucao, agora) {
   let alvo = Math.min(proximoCiclo.get(construcao.id) ?? agora + intervalo, agora + intervalo);
 
   for (let i = 0; agora >= alvo && i < LIMITE_DE_RECUPERACAO; i++) {
+<<<<<<< HEAD
     const { item, qtd } = sortearProducao(producao);
+=======
+    const { item, qtd } = sortearProducao(def.producao);
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 
     // Poeira nunca é perdida: se os espaços fixos estão cheios, abre um temporário
     if (item === "poeira" && !armazenamento.cabe(item, 1)) {
