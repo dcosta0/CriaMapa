@@ -17,13 +17,13 @@
 
 import {
   ITENS, CONSTRUCOES, RECEITAS_ITENS, BIOMAS, ACOES_COLETA, PESCA_OCEANO, SAQUE, GUERREIROS, EXPLORADORES,
-  RECEITAS_BAZAR, RECEITAS_OFICINA, MAX_DECORACOES_POR_BLOCO, MAX_POR_SLOT
+  RECEITAS_BAZAR, RECEITAS_OFICINA, MAX_DECORACOES_POR_BLOCO, MAX_POR_SLOT, MUROS
 } from "./config.js";
-import { acaoCombinaComBloco, sortearRaro, chanceDeDestruir, temMelhoria } from "./regras.js";
+import { acaoCombinaComBloco, sortearRaro, chanceDeDestruir, temMelhoria, opcoesDeMuro } from "./regras.js";
 import { sortearInteiro } from "./util.js";
 import { inventarioJogador, obterArmazenamento } from "./inventario.js";
 import {
-  obterBlocoAtual, obterMeuId, obterConstrucoes, obterMinhaCasa, obterDecoracoes, descreverNesteBloco, avaliarColocacao, temOceanoPertoDeMim, obterConstrucaoPorId, obterDesafios
+  obterBlocoAtual, obterMeuId, obterConstrucoes, obterMinhaCasa, obterDecoracoes, descreverNesteBloco, avaliarColocacao, temOceanoPertoDeMim, obterConstrucaoPorId, obterDesafios, leitorDoMundo
 } from "./jogo.js";
 import { receitaLiberada, missaoNatalDisponivel, registrarArvoreDecorada } from "./habilidades.js";
 import {
@@ -472,6 +472,29 @@ function fabricarDaReceita(receita) {
   pagarMissao(receita.custo);
   inventarioJogador.adicionar(receita.item, 1);
   mostrarToast(`🔨 ${ITENS[receita.item].nome} fabricado!`);
+}
+
+/** Torre: uma ação por torre sua alcançável em linha reta (muros entre as duas). */
+function criarSecaoDaTorre(torre, aguardando) {
+  const minhas = obterConstrucoes(obterMeuId()).filter((c) => c.tipo === "torre");
+  const opcoes = opcoesDeMuro(torre, minhas, leitorDoMundo());
+  if (!opcoes.length) {
+    return criarSecao("🗼 Torre", [criarNota("Nenhuma outra torre sua em linha reta com o caminho livre (sem oceano, construções ou muros no meio, e com pelo menos 1 bloco entre elas).")]);
+  }
+  const botoes = opcoes.map((op) => criarBotao({
+    icone: MUROS.icone, nome: `Construir muros até a torre em (${op.alvo.x}, ${op.alvo.y})`,
+    descricao: `${op.qtd} ${op.qtd === 1 ? "muro" : "muros"} (${op.distancia} blocos de distância)`,
+    detalhe: `Custo: ${formatarItens(op.custo)}`,
+    motivo: aguardando ? "Aguardando o servidor…" : faltaNoInventario(op.custo),
+    aoClicar: () => {
+      if (faltaNoInventario(op.custo)) return;
+      solicitarAoServidor({ tipo: "construir_muros", alvo: op.alvo.id }, (resp) => {
+        pagarMissao(resp.custo ?? op.custo);
+        mostrarToast(`🧱 ${resp.qtd ?? op.qtd} muros construídos até a torre em (${op.alvo.x}, ${op.alvo.y}).`);
+      });
+    }
+  }));
+  return criarSecao("🗼 Torre", botoes);
 }
 
 /** Mercado de desafios: uma ação por desafio (os mesmos para todos os jogadores). */
@@ -928,6 +951,7 @@ export function atualizarAcoes() {
     }
     if (construcao.tipo === "acampamento") elementos.push(...criarSecoesDoAcampamento(construcao, bloco, aguardando));
     if (construcao.tipo === "bazar") elementos.push(criarSecaoDoBazar(aguardando));
+    if (construcao.tipo === "torre") elementos.push(criarSecaoDaTorre(construcao, aguardando));
     if (construcao.tipo === "correio") elementos.push(criarSecaoDoCorreio());
     if (construcao.tipo === "mercado_desafios") elementos.push(criarSecaoDoMercadoDeDesafios(aguardando));
     if (construcao.tipo === "oficina") elementos.push(...criarSecoesDaOficina(construcao, bloco, aguardando));

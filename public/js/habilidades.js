@@ -83,7 +83,8 @@ export const ARVORE = [
 
   { id: "construtor", titulo: "Construtor", pais: ["lenhador"],
     descricao: "Construa uma estrutura em um bloco vazio.",
-    meta: { tipo: "construir", alvo: 1 } },
+    meta: { tipo: "construir", alvo: 1 },
+    desbloqueia: ["torre"] },
 
   { id: "aprimorador", titulo: "Aprimorador", pais: ["construtor"],
     descricao: "Melhore uma construção (ou a sua casa) de nível.",

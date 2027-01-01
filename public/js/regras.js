@@ -11,7 +11,7 @@
 import {
   CONSTRUCOES, BIOMAS, CONTEUDOS, BIOMAS_SEM_CONSTRUCAO, CHANCE_JOIA_ENTRE_RAROS,
   VALOR_TROCA, ITENS_TROCA_UNITARIOS, TROCAS_POR_MERCADOR, USOS_POR_TROCA, MAX_POR_SLOT,
-  ACOES_COLETA, EXPLORADORES, ITENS, PRESENTE_NATALINO
+  ACOES_COLETA, EXPLORADORES, ITENS, PRESENTE_NATALINO, MUROS
 } from "./config.js";
 import { sortearInteiro } from "./util.js";
 
@@ -180,10 +180,51 @@ export function somarPontos(construcoes, todas = construcoes) {
  * livremente. Sair do oceano para a terra é sempre permitido.
  * Devolve o motivo do bloqueio, ou null se o movimento é permitido.
  */
-export function motivoBloqueioDeMovimento(origem, destino, origemTemPorto) {
+export function motivoBloqueioDeMovimento(origem, destino, origemTemPorto, { muro = false, torreAlheia = false } = {}) {
+  if (muro) return "🧱 Um muro bloqueia o caminho.";
+  if (torreAlheia) return "🗼 Só o dono da torre pode andar por ela.";
   if (destino.bioma !== "OCEANO") return null;
   if (origem.bioma === "OCEANO" || origemTemPorto) return null;
   return "🌊 Você só entra no oceano passando por um porto.";
+}
+
+/* ================================== MUROS ================================== */
+
+/**
+ * Opções de muro a partir de uma torre: uma por outra torre do mesmo dono em linha reta (mesmo X ou mesmo Y)
+ * com pelo menos 1 bloco entre elas e o caminho livre. Devolve [{ alvo, qtd, custo, celulas }] da mais
+ * perto para a mais longe (um muro por bloco do meio; cada um custa MUROS.custoPorBloco).
+ *   torres      todas as torres da sala (qualquer dono)
+ *   aoLer       { celula(x, y), temConstrucao(x, y), temMuro(x, y) }
+ */
+export function opcoesDeMuro(torre, torres, { celula, temConstrucao, temMuro }) {
+  const opcoes = [];
+  for (const alvo of torres) {
+    if (alvo.id === torre.id || alvo.tipo !== "torre" || alvo.donoId !== torre.donoId) continue;
+    const mesmaLinha = alvo.y === torre.y;
+    const mesmaColuna = alvo.x === torre.x;
+    if (mesmaLinha === mesmaColuna) continue; // nem a mesma linha nem a mesma coluna (ou o mesmo bloco)
+
+    const distancia = Math.abs(alvo.x - torre.x) + Math.abs(alvo.y - torre.y);
+    if (distancia < 2) continue; // torres coladas: não há bloco no meio
+
+    const passoX = Math.sign(alvo.x - torre.x);
+    const passoY = Math.sign(alvo.y - torre.y);
+    const celulas = [];
+    let livre = true;
+    for (let i = 1; i < distancia && livre; i++) {
+      const x = torre.x + passoX * i;
+      const y = torre.y + passoY * i;
+      const c = celula(x, y);
+      livre = !!c && c.bioma !== "OCEANO" && !temConstrucao(x, y) && !temMuro(x, y);
+      celulas.push({ x, y });
+    }
+    if (!livre) continue;
+
+    const custo = Object.fromEntries(Object.entries(MUROS.custoPorBloco).map(([item, qtd]) => [item, qtd * celulas.length]));
+    opcoes.push({ alvo, qtd: celulas.length, custo, celulas, distancia });
+  }
+  return opcoes.sort((a, b) => a.distancia - b.distancia);
 }
 
 /** Chance de o objeto do bloco sumir depois da ação, considerando o bioma (ex.: animais do rio). */

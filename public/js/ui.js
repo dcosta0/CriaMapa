@@ -12,6 +12,7 @@ const el = {
   inputSala: $("inputSala"),
   inputSeed: $("inputSeed"),
   inputTamanho: $("inputTamanho"),
+  inputGeracao: $("inputGeracao"),
   inputDuracao: $("inputDuracao"),
   inputEventos: $("inputEventos"),
   inputEventosMin: $("inputEventosMin"),
@@ -54,6 +55,7 @@ export function ouvirFormulario(callback) {
       sala: el.inputSala.value.trim(),
       seed: el.inputSeed.value,
       tamanho: el.inputTamanho.value,
+      geracao: el.inputGeracao.value,
       duracao: el.inputDuracao.value,
       eventosAtivos: el.inputEventos.checked,
       eventosMin: el.inputEventosMin.value,
@@ -89,7 +91,7 @@ export function mostrarMensagem(texto, tipo = "info") {
  * Dentro da sala: esconde o formulário (botões de criar desativados) e mostra
  * só o selo HOST/GUEST, os dados da sala e o botão "Sair da partida".
  */
-export function mostrarSalaAtiva({ papel, sala, seed, tamanho, duracaoMin }) {
+export function mostrarSalaAtiva({ papel, sala, seed, tamanho, duracaoMin, geracao }) {
   esconderPlacarFinal();
   el.btnEntrar.disabled = true;
   el.form.hidden = true;
@@ -104,6 +106,7 @@ export function mostrarSalaAtiva({ papel, sala, seed, tamanho, duracaoMin }) {
   el.inputSala.value = sala;
   el.inputSeed.value = seed;
   el.inputTamanho.value = tamanho;
+  if (geracao) el.inputGeracao.value = geracao;
   if (duracaoMin) el.inputDuracao.value = duracaoMin;
 
   mostrarMensagem("");

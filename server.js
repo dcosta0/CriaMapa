@@ -17,7 +17,7 @@
  *
  * ---------------------------- PROTOCOLO (JSON) ----------------------------
  * Cliente → Servidor
- *   { tipo: "entrar", sala, nome, seed, tamanho, duracao }   entra (ou cria) uma sala
+ *   { tipo: "entrar", sala, nome, seed, tamanho, duracao, geracao }   entra (ou cria) uma sala
  *                                                   (seed, tamanho e duracao em minutos: só do host)
  *   { tipo: "mover", dx, dy }                       andar 1 bloco (dx/dy: -1, 0 ou 1)
  *   { tipo: "construir", construcao }               coloca uma construção (ex.: "bau") no bloco atual
@@ -70,13 +70,13 @@ import { gerarMundo, aplicarUmidade } from "./public/js/mundo.js";
 import {
   ESPERA_PASSO_MS, ESPERA_PASSO_SAPATO_MS, ESPERA_PASSO_OCEANO_MS,
   CHANCE_ESTRUTURA_NATURAL, SLOTS_ESTRUTURA_NATURAL, TESOURO_NATURAL, SAQUE, GUERREIROS, EXPLORADORES,
-  MAX_DECORACOES_POR_BLOCO, EVENTOS_NATURAIS, MERCADO_DESAFIOS
+  MAX_DECORACOES_POR_BLOCO, EVENTOS_NATURAIS, MERCADO_DESAFIOS, TIPOS_DE_GERACAO, GERACAO_PADRAO
 } from "./public/js/config.js";
 import {
   CONSTRUCOES, ITENS, MAX_POR_SLOT, MAX_CARACTERES_CARTA, ACOES_COLETA, BIOMAS_SEM_CONSTRUCAO, DURACAO_MIN_MINUTOS, DURACAO_MAX_MINUTOS
 } from "./public/js/config.js";
 import {
-  acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento,
+  acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento, opcoesDeMuro,
   chanceDeDestruir, sortearTrocasDoMercador, podeSerSaqueada, sortearUnidadesDoSaque,
   podeSerAtacada, explorarPossivel, sortearPresente, temMelhoria, slotsDaConstrucao,
   maiorPontoPorUnidadeNoAterro, estaProtegida
@@ -325,6 +325,19 @@ function removerConstrucao(sala, construcao) {
   const indice = lista.indexOf(construcao);
   if (indice >= 0) lista.splice(indice, 1);
   sala.construcoesPorPosicao.delete(chavePosicao(construcao.x, construcao.y));
+  removerMurosDaTorre(sala, construcao);
+}
+
+/** Uma torre destruída leva junto os muros que a ligavam a outras torres (as pedras não voltam). */
+function removerMurosDaTorre(sala, construcao) {
+  if (construcao.tipo !== "torre") return;
+  const removidos = [];
+  for (const [chave, muro] of sala.muros) {
+    if (muro.a !== construcao.id && muro.b !== construcao.id) continue;
+    sala.muros.delete(chave);
+    removidos.push({ x: muro.x, y: muro.y });
+  }
+  if (removidos.length) transmitir(sala, { tipo: "muros_removidos", celulas: removidos });
 }
 
 /**
@@ -403,7 +416,8 @@ function encerrarPartida(sala) {
  * de terra sem construção. Devolve null se o mapa não tiver mais espaço.
  */
 function encontrarBlocoDeNascimento(sala) {
-  const livre = (c) => !sala.construcoesPorPosicao.has(chavePosicao(c.x, c.y)) && !BIOMAS_SEM_CONSTRUCAO.includes(c.bioma);
+  const livre = (c) => !sala.construcoesPorPosicao.has(chavePosicao(c.x, c.y)) && !sala.muros.has(chavePosicao(c.x, c.y)) &&
+    !BIOMAS_SEM_CONSTRUCAO.includes(c.bioma);
   const candidatos = sala.matriz.flat().filter(livre);
   const vazios = candidatos.filter((c) => c.conteudo === "nada");
   const lista = vazios.length ? vazios : candidatos;
@@ -463,16 +477,19 @@ function tratarEntrar(ws, msg) {
     if (eventos.erro) return recusar(ws, eventos.erro);
     const duracaoMs = (duracaoMin * 60000) / ESCALA_TEMPO;
     const seed = resolverSeed(msg.seed);
+    const geracao = Object.hasOwn(TIPOS_DE_GERACAO, msg.geracao) ? msg.geracao : GERACAO_PADRAO;
     sala = {
       codigo,
       seed,
       tamanho,
+      geracao,
       hostId: null,
-      matriz: gerarMundo(tamanho, seed),
+      matriz: gerarMundo(tamanho, seed, geracao),
       duracaoMin,
       fimEm: Date.now() + duracaoMs,
       temporizador: null,
       alteracoes: new Map(),
+      muros: new Map(), // "x,y" → { x, y, donoId, a, b } (a e b = ids das torres que ligam o muro)
       desafios: [], proximoDesafio: 1, // mercado de desafios: iguais para todos os jogadores da sala
       eventos: { ...eventos, timer: null, historico: [] }, // eventos naturais (ver seção própria); historico = só os de umidade
       jogadores: new Map(),
@@ -527,6 +544,7 @@ function tratarEntrar(ws, msg) {
     sala: sala.codigo,
     seed: sala.seed,
     tamanho: sala.tamanho,
+    geracao: sala.geracao,
     duracaoMin: sala.duracaoMin,
     restanteMs: Math.max(0, sala.fimEm - Date.now()),
     meuId: id,
@@ -538,6 +556,7 @@ function tratarEntrar(ws, msg) {
     eventos: sala.eventos.historico, // chuvas e tempestades já ocorridas (o cliente refaz os biomas)
     eventosNaturais: sala.eventos.ativo,
     desafios: sala.desafios,
+    muros: [...sala.muros.values()],
     pontos: calcularPontos(sala)
   });
   if (blocoMudou) transmitir(sala, { tipo: "bloco_alterado", x: bloco.x, y: bloco.y, conteudo: "nada" }, id);
@@ -573,6 +592,7 @@ function sairDaSala(ws) {
   } else {
     for (const construcao of obterConstrucoes(sala, jogador.id)) {
       sala.construcoesPorPosicao.delete(chavePosicao(construcao.x, construcao.y));
+      removerMurosDaTorre(sala, construcao);
     }
     sala.construcoes.delete(jogador.id);
     transmitir(sala, { tipo: "jogador_saiu", id: jogador.id });
@@ -604,7 +624,12 @@ function tratarMover(ws, msg) {
   // O oceano só é acessível a partir de um porto (ou de dentro do próprio oceano)
   const origemTemPorto =
     sala.construcoesPorPosicao.get(chavePosicao(jogador.x, jogador.y))?.tipo === "porto";
-  if (motivoBloqueioDeMovimento(sala.matriz[jogador.y][jogador.x], sala.matriz[novoY][novoX], origemTemPorto)) return;
+  const destinoConstrucao = sala.construcoesPorPosicao.get(chavePosicao(novoX, novoY));
+  const extras = {
+    muro: sala.muros.has(chavePosicao(novoX, novoY)),
+    torreAlheia: destinoConstrucao?.tipo === "torre" && destinoConstrucao.donoId !== jogador.id
+  };
+  if (motivoBloqueioDeMovimento(sala.matriz[jogador.y][jogador.x], sala.matriz[novoY][novoX], origemTemPorto, extras)) return;
 
   jogador.x = novoX;
   jogador.y = novoY;
@@ -970,6 +995,41 @@ function tratarRetirar(ws, msg) {
   construcao.slots.splice(msg.indice, 1);
   transmitirArmazem(ws.sala, construcao);
   enviar(ws, { tipo: "acao_ok", item: slot.item, qtd: slot.qtd });
+}
+
+/* ================================== MUROS ================================== */
+
+/** Funções de leitura do mundo da sala para opcoesDeMuro (regras.js). */
+function leitorDoMundo(sala) {
+  return {
+    celula: (x, y) => sala.matriz[y]?.[x],
+    temConstrucao: (x, y) => sala.construcoesPorPosicao.has(chavePosicao(x, y)),
+    temMuro: (x, y) => sala.muros.has(chavePosicao(x, y))
+  };
+}
+
+/**
+ * { tipo: "construir_muros", alvo }: o dono, em pé numa torre sua, liga-a à torre `alvo` (outra torre dele,
+ * em linha reta e com o caminho livre). Um muro por bloco do meio; o cliente cobra as pedras (resposta: custo).
+ */
+function tratarMuros(ws, msg) {
+  const { jogador, sala } = ws;
+  if (!jogador || !sala) return;
+  const torre = obterConstrucaoDoJogador(ws);
+  if (!torre) return;
+  if (torre.tipo !== "torre") return negar(ws, "Só é possível construir muros a partir de uma torre.");
+
+  const torres = obterConstrucoes(sala, jogador.id).filter((c) => c.tipo === "torre");
+  const opcao = opcoesDeMuro(torre, torres, leitorDoMundo(sala)).find((o) => o.alvo.id === msg.alvo);
+  if (!opcao) return negar(ws, "Não dá para construir muros até essa torre (caminho bloqueado ou torre fora de linha).");
+
+  const ocupado = [...sala.jogadores.values()].some((j) => opcao.celulas.some((c) => c.x === j.x && c.y === j.y));
+  if (ocupado) return negar(ws, "Há um jogador parado no caminho dos muros.");
+
+  const novos = opcao.celulas.map(({ x, y }) => ({ x, y, donoId: jogador.id, a: torre.id, b: opcao.alvo.id }));
+  for (const muro of novos) sala.muros.set(chavePosicao(muro.x, muro.y), muro);
+  transmitir(sala, { tipo: "muros_adicionados", muros: novos });
+  enviar(ws, { tipo: "acao_ok", qtd: novos.length, custo: opcao.custo });
 }
 
 /* ========================== MERCADO DE DESAFIOS ========================== */
@@ -1404,6 +1464,7 @@ wss.on("connection", (ws) => {
       case "coletar": tratarColetar(ws, msg); break;
       case "melhorar": tratarMelhorar(ws, msg); break;
       case "consertar": tratarConsertar(ws); break;
+      case "construir_muros": tratarMuros(ws, msg); break;
       case "desafio_entregar": tratarDesafio(ws, msg); break;
       case "extensao": tratarExtensao(ws, msg); break;
       case "saque_iniciar": tratarSaqueIniciar(ws, msg); break;

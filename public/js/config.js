@@ -17,6 +17,20 @@ export const COR_LIMITE = "#9ca3af";                           // cor dos blocos
 
 /* ========================== 2. MAPA E BIOMAS ========================== */
 
+/**
+ * Tipos de geração do mundo (caixa de opções ao criar a sala). A chave vai para o servidor e para
+ * todos os clientes, que geram o mesmo mapa a partir da seed.
+ *  - normal: biomas por ruído de valor fractal (fBm) com elevação e umidade, rios e oceano
+ *  - manchas: tudo começa planície; áreas 2×2 ou 3×3 de outros biomas se espalham até 7×7, com bordas suaves
+ *  - aleatorio: cada bloco sorteia o bioma sozinho, sem padrão nenhum (só repete com a mesma seed)
+ */
+export const TIPOS_DE_GERACAO = {
+  normal:    { nome: "Ruído de valor fractal — fBm (normal)" },
+  manchas:   { nome: "Planície com manchas de bioma" },
+  aleatorio: { nome: "Totalmente aleatório (blocos sem padrão)" }
+};
+export const GERACAO_PADRAO = "normal";
+
 export const TAMANHO_MIN = 1;
 export const TAMANHO_MAX = 100;
 
@@ -179,7 +193,8 @@ export const ITENS = {
   wifi:       { nome: "Wi-Fi",         icone: "📶" },
   oficina:    { nome: "Oficina",       icone: "🔧" },
   moinho:     { nome: "Moinho",        icone: "🌬️" },
-  mercado_desafios: { nome: "Mercado de desafios", icone: "🎯" }
+  mercado_desafios: { nome: "Mercado de desafios", icone: "🎯" },
+  torre:      { nome: "Torre",         icone: "🗼" }
 };
 
 /** Chance de uma pedra rara/joia rara ao quebrar pedra com a picareta. */
@@ -490,6 +505,13 @@ export const CONSTRUCOES = {
     descricao: "Troca pilhas de itens por pontos (e alguns itens de volta). Os desafios são os mesmos para todos os jogadores.",
     niveis: [{ pontos: 0 }]
   },
+  torre: {
+    nome: "Torre", icone: "🗼", destruivel: true, item: "torre", semMelhoria: true,
+    descricao: "Só o dono pode andar por ela. Liga-se a outras torres suas, em linha reta, com muros que ninguém atravessa.",
+    biomasProibidos: ["OCEANO"],            // pode ficar em cima de um rio
+    blocosPorBioma: { RIO: ["nada", "animais"] },
+    niveis: [{ pontos: 20 }]
+  },
   moinho: {
     nome: "Moinho", icone: "🌬️", destruivel: true, item: "moinho",
     descricao: "Rende pontos a mais por cada plantação ou fazenda por perto (de qualquer jogador). Em um rio já nasce no nível 2.",
@@ -587,6 +609,7 @@ export const RECEITAS_ITENS = {
   aterro:     { item: "aterro",     custo: { ferro: 2, pedra: 4 },                descricao: "Construção que destrói itens por pontos." },
   oficina:    { item: "oficina",    custo: { ferro: 2, pedra: 5, picareta: 1 },   descricao: "Construção que repete a fabricação da casa nível 1 e, no nível 2, faz itens novos." },
   correio:    { item: "correio",    custo: { servico: 1, montaria: 1, madeira: 3 }, descricao: "Construção que entrega cartas às casas de outros jogadores." },
+  torre:      { item: "torre",      custo: { pedra: 4 }, descricao: "Construção que liga muros a outras torres suas." },
   moinho:     { item: "moinho",     custo: { madeira: 10, ferro_cozido: 2, cobre_cozido: 2 }, descricao: "Construção que rende pontos por plantações e fazendas por perto." },
   bazar:      { item: "bazar",      custo: { madeira: 4, cacto: 4, gelo: 4 },   descricao: "Construção que fabrica decorações e a bússola." },
   refinaria:  { item: "refinaria",  custo: { pedra: 4, carvao: 2 },               descricao: "Construção que cozinha itens." },
@@ -646,6 +669,13 @@ export const MERCADO_DESAFIOS = {
     itens: ["madeira", "pedra", "peixe", "carne", "fruta", "cacto", "areia", "gelo", "pele", "vidro", "carvao", "ferro", "cobre"]
   }
 };
+
+/**
+ * Muros entre torres: cada bloco entre duas torres do MESMO dono, em linha reta, vira um muro que ninguém
+ * atravessa (nem o dono). Não dá para construir se houver oceano, construção (de qualquer um) ou outro muro
+ * no caminho, ou algum jogador parado em um dos blocos.
+ */
+export const MUROS = { icone: "🧱", nome: "Muro", custoPorBloco: { pedra: 2 } };
 
 /** Transporte automático das melhorias "Descarte inteligente" (pedreira) e "Destino inteligente" (fazenda). */
 export const TRANSPORTE = { intervaloSeg: 60 };

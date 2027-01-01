@@ -894,3 +894,11 @@ body {
 .campos-eventos[hidden] { display: none; }
 .campo-marcar input { width: auto; }
 .icone-bloco.danificada { filter: grayscale(0.8); opacity: 0.8; }
+
+/* Muro entre duas torres: ocupa o bloco inteiro */
+.icone-bloco.muro {
+  left: 50%;
+  bottom: 50%;
+  transform: translate(-50%, 50%);
+  font-size: 2.2rem;
+}

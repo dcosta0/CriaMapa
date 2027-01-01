@@ -133,7 +133,8 @@ function tentarEntrar(dados) {
     seed: Number(dados.seed) || 0,
     tamanho,
     duracao,
-    eventos
+    eventos,
+    geracao: dados.geracao
   });
 }
 
@@ -208,6 +209,16 @@ function tratarMensagem(msg) {
 
     case "construcao_melhorada":
       jogo.melhorarConstrucao(msg.id, msg.nivel, msg.melhorias, msg.extensaoAtiva);
+      atualizarPaineisDoBloco();
+      break;
+
+    case "muros_adicionados":
+      jogo.adicionarMuros(msg.muros);
+      atualizarPaineisDoBloco();
+      break;
+
+    case "muros_removidos":
+      jogo.removerMuros(msg.celulas);
       atualizarPaineisDoBloco();
       break;
 
