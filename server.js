@@ -78,8 +78,12 @@ import {
 import {
   acaoCombinaComBloco, motivoNaoPodeColocar, nivelInicial, somarPontos, motivoBloqueioDeMovimento, opcoesDeMuro,
   chanceDeDestruir, sortearTrocasDoMercador, podeSerSaqueada, sortearUnidadesDoSaque,
+<<<<<<< HEAD
   podeSerAtacada, explorarPossivel, sortearPresente, temMelhoria, slotsDaConstrucao,
   maiorPontoPorUnidadeNoAterro, estaProtegida
+=======
+  podeSerAtacada, explorarPossivel, sortearPresente
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 } from "./public/js/regras.js";
 
 /* ============================== CONFIGURAÇÃO ============================== */
@@ -553,6 +557,7 @@ function tratarEntrar(ws, msg) {
     construcoes: obterConstrucoes(sala).map((c) => visivelPara(c, id)),
     alteracoes: listarAlteracoes(sala),
     decoracoes: listarDecoracoes(sala),
+<<<<<<< HEAD
     eventos: sala.eventos.historico, // chuvas e tempestades já ocorridas (o cliente refaz os biomas)
     eventosNaturais: sala.eventos.ativo,
     desafios: sala.desafios,
@@ -869,7 +874,11 @@ function transmitirDecoracoes(sala, x, y) {
 }
 
 /** Pontos da missão "Feliz Natal" (habilidade): decorar uma árvore natalina com um presente, uma vez por jogador. */
+<<<<<<< HEAD
 const PONTOS_FELIZ_NATAL = 50;
+=======
+const PONTOS_FELIZ_NATAL = 5;
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 
 /** { tipo: "decorar", item }: coloca uma decoração no bloco do jogador. */
 function tratarDecorar(ws, msg) {
@@ -1278,6 +1287,7 @@ function retirarUnidadesDoArmazem(construcao, itens) {
 }
 
 /**
+<<<<<<< HEAD
  * { tipo: "saque_iniciar", acampamento, alvo, missao }: o jogador quer ENVIAR saqueadores ou guerreiros.
  * É aqui que vale a "Proteção contra roubos": um alvo protegido não pode ser escolhido. Se a proteção
  * for comprada depois que a missão partiu, a missão em andamento não é afetada (ela já foi autorizada).
@@ -1304,6 +1314,8 @@ function tratarSaqueIniciar(ws, msg) {
 }
 
 /**
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
  * { tipo: "saque", acampamento, alvo, missao }: os saqueadores (ou os guerreiros, com missao "guerreiros")
  * de um acampamento do jogador chegaram ao alvo.
  * A chance de sucesso é sorteada AQUI, na hora do roubo. Se falhar, nada é roubado. Se der certo:
@@ -1323,10 +1335,13 @@ function tratarSaque(ws, msg) {
   const alvo = obterConstrucoes(sala).find((c) => c.id === msg.alvo);
   if (!meuAcampamento || !alvo || alvo.donoId === jogador.id) return responder(false);
 
+<<<<<<< HEAD
   // Só chega ao alvo uma missão que partiu autorizada (ver "saque_iniciar")
   const autorizacao = `${jogador.id}:${msg.acampamento}:${msg.alvo}:${msg.missao}`;
   if (!sala.missoesAutorizadas?.delete(autorizacao)) return responder(false);
 
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   if (msg.missao === "guerreiros") return tratarAtaque(sala, alvo, responder);
 
   if (!podeSerSaqueada(alvo)) return responder(false);
@@ -1335,7 +1350,11 @@ function tratarSaque(ws, msg) {
   if (CONSTRUCOES[alvo.tipo].compartilhado) {
     const itens = sortearUnidadesDoSaque(alvo.slots, SAQUE.maxUnidades);
     retirarUnidadesDoArmazem(alvo, itens);
+<<<<<<< HEAD
     transmitirArmazem(sala, alvo);
+=======
+    transmitir(sala, { tipo: "armazem_atualizado", id: alvo.id, slots: alvo.slots });
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     return responder(true, itens);
   }
 
@@ -1377,7 +1396,11 @@ function tratarExplorar(ws, msg) {
   if (!jogador || !sala) return;
 
   const camp = obterConstrucoes(sala, jogador.id).find((c) => c.id === msg.acampamento && c.tipo === "acampamento");
+<<<<<<< HEAD
   if (!camp || camp.danificada || !Number.isInteger(msg.x) || !Number.isInteger(msg.y)) return;
+=======
+  if (!camp || !Number.isInteger(msg.x) || !Number.isInteger(msg.y)) return;
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 
   const { x, y } = msg;
   const dx = x - camp.x;

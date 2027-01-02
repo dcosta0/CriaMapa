@@ -29,11 +29,16 @@ import { receitaLiberada, missaoNatalDisponivel, registrarArvoreDecorada } from 
 import {
   estaAguardando, formatarItens, melhorar, destruir, fabricar, colocar, solicitarAoServidor,
   receitaDisponivel, receitasDoNivelDaCasa, criarServico, motivoBloqueioServico,
+<<<<<<< HEAD
   motivoBloqueioColocar, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar,
   comprarMelhoria, motivoBloqueioMelhoria, alternarExtensao, motivoBloqueioConserto, consertarConstrucaoDoBloco
 } from "./construcoes.js";
 import { abrirEscrita, atualizarPainelDeCarta } from "./correio.js";
 import { definirDestino, descreverDestino, descreverViagem } from "./transporte.js";
+=======
+  motivoBloqueioColocar, motivoBloqueioMelhorar, motivoBloqueioDestruir, motivoBloqueioFabricar
+} from "./construcoes.js";
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 import { alvosPossiveis, distanciaAte, iniciarMissao, saqueEmAndamento, descreverMissao, MISSOES } from "./saque.js";
 import { mostrarToast } from "./ui.js";
 
@@ -434,6 +439,7 @@ function criarSecaoDaArvoreNatalina(construcao, aguardando) {
 
 /** Motivo de uma receita do bazar não poder ser fabricada agora (ou null). O material sai só do inventário. */
 function motivoBloqueioBazar(id, aguardando) {
+<<<<<<< HEAD
   return motivoBloqueioReceita(RECEITAS_BAZAR[id], aguardando);
 }
 
@@ -441,6 +447,11 @@ function motivoBloqueioBazar(id, aguardando) {
 function motivoBloqueioReceita(receita, aguardando) {
   if (aguardando) return "Aguardando o servidor…";
   if (receita.unico && inventarioJogador.contarReal(receita.item) > 0) return "Você já possui este item.";
+=======
+  const receita = RECEITAS_BAZAR[id];
+  if (aguardando) return "Aguardando o servidor…";
+  if (receita.unico && inventarioJogador.contar(receita.item) > 0) return "Você já possui este item.";
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   const falta = faltaNoInventario(receita.custo);
   if (falta) return falta;
   // Depois de pagar o custo, o item novo precisa caber (o custo pode liberar espaço)
@@ -463,12 +474,17 @@ function motivoBloqueioReceita(receita, aguardando) {
 
 /** Fabrica 1 item do bazar pagando o custo com o inventário. */
 function fabricarNoBazar(id) {
+<<<<<<< HEAD
   fabricarDaReceita(RECEITAS_BAZAR[id]);
 }
 
 /** Fabrica 1 item de uma receita (bazar ou oficina) pagando o custo com o inventário. */
 function fabricarDaReceita(receita) {
   if (motivoBloqueioReceita(receita, false)) return;
+=======
+  const receita = RECEITAS_BAZAR[id];
+  if (motivoBloqueioBazar(id, false)) return;
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   pagarMissao(receita.custo);
   inventarioJogador.adicionar(receita.item, 1);
   mostrarToast(`🔨 ${ITENS[receita.item].nome} fabricado!`);
@@ -541,6 +557,8 @@ function criarSecaoDoCorreio() {
   })]);
 }
 
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 /** Ações do bazar do jogador: fabricar decorações e itens úteis. */
 function criarSecaoDoBazar(aguardando) {
   const botoes = Object.entries(RECEITAS_BAZAR).map(([id, receita]) => {
@@ -556,6 +574,7 @@ function criarSecaoDoBazar(aguardando) {
   return criarSecao("🏪 Bazar", botoes);
 }
 
+<<<<<<< HEAD
 /**
  * Ações da oficina: no nível 1, as mesmas receitas da casa nível 1; no nível 2, também as de
  * RECEITAS_OFICINA. O material sai só do inventário (a oficina não guarda itens).
@@ -578,6 +597,8 @@ function criarSecoesDaOficina(construcao, bloco, aguardando) {
   return secoes;
 }
 
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 /** Decorações em qualquer bloco: colocar as do inventário e coletar as que já estão no bloco. */
 function criarSecoesDeDecoracao(bloco, aguardando) {
   const secoes = [];
@@ -649,6 +670,7 @@ function criarBotoesDeEstrutura(bloco, aguardando) {
   return botoes;
 }
 
+<<<<<<< HEAD
 /**
  * Melhorias INDEPENDENTES da construção (CONSTRUCOES.<tipo>.melhorias): cada uma é comprada uma vez e dá pontos.
  * Também traz os controles das já compradas (ligar/desligar a extensão do armazém, trocar o destino da fazenda).
@@ -697,11 +719,14 @@ function criarBotoesDeMelhorias(bloco, aguardando) {
   return botoes;
 }
 
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 /* ======================= ACAMPAMENTO E SUAS MISSÕES ======================= */
 
 /** Menu de alvos aberto: { acampamento: id, tipo: "saqueadores" | "guerreiros" } (null = menu normal). */
 let menuDeAlvos = null;
 
+<<<<<<< HEAD
 /** Menu de destino da fazenda aberto: { fazenda: id, melhoria } (melhoria null = só trocar o destino). */
 let menuDeDestino = null;
 
@@ -709,6 +734,11 @@ let menuDeDestino = null;
 export function cancelarModoSaque() {
   menuDeAlvos = null;
   menuDeDestino = null;
+=======
+/** Fecha o menu de alvos (ao sair da partida). */
+export function cancelarModoSaque() {
+  menuDeAlvos = null;
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 }
 
 /** O que falta no inventário do jogador para pagar `custo` (texto) ou null se dá para pagar. */
@@ -785,6 +815,7 @@ function criarSecoesDoAcampamento(acampamento, bloco, aguardando) {
   return secoes;
 }
 
+<<<<<<< HEAD
 /**
  * Menu de destino da "Destino inteligente": cancelar, a própria casa ou um armazém do jogador.
  * Se `melhoria` existe, escolher o destino também COMPRA a melhoria (cancelar não gasta nada).
@@ -823,6 +854,8 @@ function criarSecaoDeDestino(fazenda, melhoria, aguardando) {
   return [criarSecao("Destino inteligente — escolha o destino", [cancelar, ...opcoes])];
 }
 
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 /** Menu de alvos: só "Cancelar" e uma ação para cada construção que a missão pode atingir. */
 function criarSecaoDeAlvos(acampamento, tipo, aguardando) {
   const { nome, icone, custo } = MISSOES[tipo];
@@ -845,12 +878,18 @@ function criarSecaoDeAlvos(acampamento, tipo, aguardando) {
       aoClicar: () => {
         menuDeAlvos = null;
         if (!obterConstrucaoPorId(alvo.id)) { mostrarToast("⚠️ Esta construção não existe mais."); return atualizarAcoes(); }
+<<<<<<< HEAD
         // O servidor confere (inclusive a "Proteção contra roubos") e autoriza a missão antes de partir
         solicitarAoServidor({ tipo: "saque_iniciar", acampamento: acampamento.id, alvo: alvo.id, missao: tipo }, () => {
           pagarMissao(custo);
           iniciarMissao(tipo, acampamento, alvo);
           mostrarToast(`${icone} ${nome} partiram!`);
         });
+=======
+        pagarMissao(custo);
+        iniciarMissao(tipo, acampamento, alvo);
+        mostrarToast(`${icone} ${nome} partiram!`);
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
       }
     });
   });
@@ -897,6 +936,7 @@ export function atualizarAcoes() {
     return;
   }
 
+<<<<<<< HEAD
   // Menu de destino da fazenda aberto: mostra só ele
   if (menuDeDestino !== null && construcao?.id !== menuDeDestino.fazenda) menuDeDestino = null;
   if (menuDeDestino !== null) {
@@ -905,6 +945,8 @@ export function atualizarAcoes() {
     return;
   }
 
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   // Coleta (não depende de construção, exceto pelas regras de conteúdo)
   // (a árvore natalina não tem nenhuma outra ação: nem gelo, nem pesca)
   const semColeta = construcao?.tipo === "arvore_natalina";
@@ -920,6 +962,7 @@ export function atualizarAcoes() {
         : construcao.trocas ? criarSecaoDoMercador(construcao, aguardando)
         : criarSecaoDeTesouro(construcao, aguardando)
     );
+<<<<<<< HEAD
   } else if (construcao?.danificada) {
     // Terremoto: nada funciona na construção até o dono consertá-la
     const nome = CONSTRUCOES[construcao.tipo].nome;
@@ -935,6 +978,8 @@ export function atualizarAcoes() {
     } else {
       elementos.push(criarNota(`🌋 ${nome} de ${construcao.donoNome} foi danificado(a) por um terremoto: só o dono pode consertar, e nada funciona até lá.`));
     }
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   } else if (construcao && !ehMinha) {
     const compartilhado = CONSTRUCOES[construcao.tipo].compartilhado;
     elementos.push(criarNota(
@@ -960,6 +1005,8 @@ export function atualizarAcoes() {
     if (temMelhoria(construcao, "destino")) elementos.push(criarNota(`🐎 Destino da fazenda: ${descreverDestino(construcao.id)}.`));
     const melhorias = criarBotoesDeMelhorias(bloco, aguardando);
     if (melhorias.length) elementos.push(criarSecao("Melhorias", melhorias));
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     elementos.push(criarSecao("Estrutura", criarBotoesDeEstrutura(bloco, aguardando)));
   } else {
     const colocar = criarBotoesDeColocar(aguardando);

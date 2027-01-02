@@ -28,8 +28,11 @@ import * as habilidades from "./habilidades.js";
 import * as producao from "./producao.js";
 import * as refinaria from "./refinaria.js";
 import * as saque from "./saque.js";
+<<<<<<< HEAD
 import * as correio from "./correio.js";
 import * as transporte from "./transporte.js";
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 import * as ui from "./ui.js";
 
 /* ============================== 1. INICIALIZAÇÃO ============================== */
@@ -59,11 +62,14 @@ saque.inicializarSaque({
   enviar: (mensagem) => rede.enviar(mensagem),
   aoAtualizar: atualizarPaineisDoBloco
 });
+<<<<<<< HEAD
 correio.inicializarCorreio({ enviar: (msg) => rede.enviar(msg) });
 transporte.inicializarTransporte({
   enviar: (mensagem) => rede.enviar(mensagem),
   aoAtualizar: atualizarPaineisDoBloco
 });
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 
 // Qualquer mudança de inventário ou missão concluída pode liberar/bloquear ações
 inventario.ouvirMudancas(() => {
@@ -149,8 +155,11 @@ function voltarAoLobby(mensagem, tipo) {
   acoes.reiniciarPesca();
   acoes.cancelarModoSaque();
   saque.reiniciarSaques();
+<<<<<<< HEAD
   transporte.reiniciarTransportes();
   correio.reiniciarCorreio();
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   producao.pararProducao();
   jogo.encerrarJogo();
   construcoes.reiniciarPendencias();
@@ -240,7 +249,10 @@ function tratarMensagem(msg) {
       break;
 
     case "construcao_removida":
+<<<<<<< HEAD
       transporte.cancelarTransportesDe(msg.id);
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
       if (msg.guerreiros && msg.donoId === jogo.obterMeuId()) { // guerreiros destruíram uma construção MINHA
         const destruida = jogo.obterConstrucaoPorId(msg.id);
         inventario.removerArmazenamento(msg.id);
@@ -284,6 +296,7 @@ function tratarMensagem(msg) {
       saque.receberExploracao(msg);
       break;
 
+<<<<<<< HEAD
     case "carta_recebida": // alguém me mandou uma carta
       correio.receberCarta(msg);
       break;
@@ -296,6 +309,8 @@ function tratarMensagem(msg) {
       transporte.receberDeposito(msg);
       break;
 
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     case "saque_resultado": // resultado dos MEUS saqueadores/guerreiros
       saque.receberResultado(msg);
       break;
@@ -333,8 +348,11 @@ function aoEntrarNaSala(msg) {
   acoes.reiniciarPesca();
   acoes.cancelarModoSaque();
   saque.reiniciarSaques();
+<<<<<<< HEAD
   transporte.reiniciarTransportes();
   correio.reiniciarCorreio();
+=======
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   jogo.iniciarJogo(msg);
   construcoes.reiniciarPendencias();
   inventario.limparInventarios();
@@ -369,7 +387,11 @@ function aoEntrarNaSala(msg) {
 function atualizarBussola() {
   const elBussola = document.getElementById("infoBussola");
   const casa = jogo.estaAtivo() ? jogo.obterMinhaCasa() : null;
+<<<<<<< HEAD
   const temBussola = !!casa && inventario.inventarioJogador.contarReal("bussola") > 0;
+=======
+  const temBussola = !!casa && inventario.inventarioJogador.contar("bussola") > 0;
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   elBussola.hidden = !temBussola;
   if (temBussola) elBussola.textContent = `🧭 Casa: ${casa.x}, ${casa.y}`;
 }

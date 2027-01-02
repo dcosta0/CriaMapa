@@ -133,7 +133,11 @@ export class Inventario {
     const origem = this.slots[indice];
     if (!origem) return false;
 
+<<<<<<< HEAD
     let destino = this.slots.find((s, i) => i !== indice && s.item === origem.item && s.qtd < tamanhoDaPilha(origem.item));
+=======
+    let destino = this.slots.find((s, i) => i !== indice && s.item === origem.item && s.qtd < MAX_POR_SLOT);
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     if (!destino) {
       // Espaço vazio: só vale a pena se sobrar algo no slot de origem (senão seria o mesmo slot de novo)
       if (origem.qtd <= 1 || this.slots.length >= this.capacidade) return false;
@@ -237,11 +241,18 @@ export function desenharSlots(elemento, inventario, aoClicar = null, aoClicarDir
         elSlot.classList.add("clicavel");
         elSlot.addEventListener("click", () => aoClicar(i));
       }
+<<<<<<< HEAD
       if (slot.carta || aoClicarDireito) {
         elSlot.addEventListener("contextmenu", (evento) => {
           evento.preventDefault(); // não abre o menu do navegador
           if (slot.carta) leitorDeCartas?.(slot.carta); // botão direito numa carta: ler a mensagem
           else aoClicarDireito(i);
+=======
+      if (aoClicarDireito) {
+        elSlot.addEventListener("contextmenu", (evento) => {
+          evento.preventDefault(); // não abre o menu do navegador
+          aoClicarDireito(i);
+>>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
         });
       }
     }

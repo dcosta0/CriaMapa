@@ -872,6 +872,7 @@ body {
   from { transform: translateY(0); }
   to   { transform: translateY(-3px); }
 }
+<<<<<<< HEAD
 
 .extensoes { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .extensoes[hidden] { display: none; }
