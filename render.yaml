@@ -1,0 +1,8 @@
+# Publicação no Render (plano gratuito): um único serviço serve a página e o WebSocket.
+services:
+  - type: web
+    name: jogo-mapa
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
