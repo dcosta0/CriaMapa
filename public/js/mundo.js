@@ -13,7 +13,7 @@
  *   6. Eventos naturais (aplicarUmidade)
  */
 
-import { BIOMAS, LIMIARES, CHANCE_CONTEUDO } from "./config.js";
+import { BIOMAS, LIMIARES, CHANCE_CONTEUDO, GERACAO_PADRAO } from "./config.js";
 
 /* =============================== 1. RUÍDO =============================== */
 
@@ -220,7 +220,10 @@ function sortearConteudo(bioma, x, y, seed) {
  * A escala do ruído é proporcional ao tamanho, então mapas pequenos (ex.: 12×12)
  * também ganham variedade de biomas em vez de virar uma cor só.
  */
-export function gerarMundo(tamanho, seed) {
+export function gerarMundo(tamanho, seed, tipo = GERACAO_PADRAO) {
+  if (tipo === "aleatorio") return gerarMundoAleatorio(tamanho, seed);
+  if (tipo === "manchas") return gerarMundoManchas(tamanho, seed);
+  if (tipo === "voronoi") return gerarMundoVoronoi(tamanho, seed);
   const escalaBase = Math.max(3, Math.round(tamanho / 3));
   const alturas = Array.from({ length: tamanho }, () => Array(tamanho).fill(0));
   const umidades = Array.from({ length: tamanho }, () => Array(tamanho).fill(0));
@@ -253,6 +256,104 @@ export function gerarMundo(tamanho, seed) {
   return matriz;
 }
 
+/**
+ * Geração "totalmente aleatória": cada bloco sorteia o bioma sozinho (todos com a mesma chance), sem
+ * relevo, rios ou transição entre biomas. Continua determinística: mesma seed, mesmo mapa.
+ * Os blocos ficam `fixo`: chuva e tempestade não mudam o bioma deles.
+ */
+function gerarMundoAleatorio(tamanho, seed) {
+  const biomas = Object.keys(BIOMAS);
+  const matriz = [];
+  for (let y = 0; y < tamanho; y++) {
+    const linha = [];
+    for (let x = 0; x < tamanho; x++) {
+      const bioma = biomas[Math.floor(hash2D(x, y, seed + 31337) * biomas.length) % biomas.length];
+      linha.push({
+        x, y, bioma, cor: BIOMAS[bioma].cor, conteudo: sortearConteudo(bioma, x, y, seed),
+        elevacao: 0.5, umidade: 0.5, rio: bioma === "RIO", fixo: true
+      });
+    }
+    matriz.push(linha);
+  }
+  return matriz;
+}
+
+/**
+ * Geração "Planície com manchas de bioma": o mundo todo começa planície e são sorteadas áreas de núcleo
+ * 2×2 ou 3×3 (1 a cada ~70 blocos) com outro bioma qualquer (menos rio). Em volta do núcleo
+ * o bioma se espalha por até 2 anéis (a mancha chega a 7×7 com núcleo 3×3), cada anel com menos chance que
+ * o anterior, o que deixa a borda irregular e suave. Manchas podem se sobrepor: a sorteada depois
+ * sobrescreve a anterior. Determinística pela seed.
+ */
+function gerarMundoManchas(tamanho, seed) {
+  const biomasManchas = Object.keys(BIOMAS).filter((b) => b !== "PLANICIE" && b !== "RIO");
+  const grade = Array.from({ length: tamanho }, () => Array(tamanho).fill("PLANICIE"));
+  const quantidade = Math.max(1, Math.round((tamanho * tamanho) / 70));
+  const sorteio = (i, k) => hash2D(i, k, seed + 90210);
+
+  for (let i = 0; i < quantidade; i++) {
+    const lado = sorteio(i, 1) < 0.5 ? 2 : 3;
+    const x0 = Math.floor(sorteio(i, 2) * tamanho);
+    const y0 = Math.floor(sorteio(i, 3) * tamanho);
+    const bioma = biomasManchas[Math.floor(sorteio(i, 4) * biomasManchas.length) % biomasManchas.length];
+    const aneis = sorteio(i, 5) < 0.5 ? 1 : 2; // 3×3 chega a 5×5 ou 7×7; 2×2 chega a 4×4 ou 6×6
+    const chancePorAnel = [1, 0.8, 0.45];
+    for (let y = y0 - aneis; y < y0 + lado + aneis; y++) {
+      for (let x = x0 - aneis; x < x0 + lado + aneis; x++) {
+        if (x < 0 || y < 0 || x >= tamanho || y >= tamanho) continue;
+        const dx = Math.max(x0 - x, 0, x - (x0 + lado - 1));
+        const dy = Math.max(y0 - y, 0, y - (y0 + lado - 1));
+        const anel = Math.max(dx, dy); // 0 = núcleo
+        if (anel === 0 || hash2D(x, y, seed + 4000 + i) < chancePorAnel[anel]) grade[y][x] = bioma;
+      }
+    }
+  }
+
+  return grade.map((linha, y) => linha.map((bioma, x) => ({
+    x, y, bioma, cor: BIOMAS[bioma].cor, conteudo: sortearConteudo(bioma, x, y, seed),
+    elevacao: 0.5, umidade: 0.5, rio: false, fixo: true
+  })));
+}
+
+/**
+ * Geração "Territórios (diagrama de Voronoi)": sorteia pontos-semente espalhados pelo mapa (1 a cada ~30
+ * blocos, no mínimo 2), cada um com um bioma sorteado (menos rio). Cada bloco pertence ao território da semente mais próxima; um pequeno ruído na distância deixa
+ * as fronteiras levemente irregulares em vez de retas. Determinística pela seed.
+ */
+function gerarMundoVoronoi(tamanho, seed) {
+  const biomasValidos = Object.keys(BIOMAS).filter((b) => b !== "RIO");
+  const quantidade = Math.max(2, Math.round((tamanho * tamanho) / 30));
+  const sementes = [];
+  for (let i = 0; i < quantidade; i++) {
+    sementes.push({
+      x: hash2D(i, 1, seed + 7001) * tamanho,
+      y: hash2D(i, 2, seed + 7001) * tamanho,
+      bioma: biomasValidos[Math.floor(hash2D(i, 3, seed + 7001) * biomasValidos.length) % biomasValidos.length]
+    });
+  }
+
+  const matriz = [];
+  for (let y = 0; y < tamanho; y++) {
+    const linha = [];
+    for (let x = 0; x < tamanho; x++) {
+      let melhor = sementes[0];
+      let menor = Infinity;
+      sementes.forEach((s, i) => {
+        const ruido = 0.85 + 0.3 * hash2D(x, y, seed + 7100 + i); // ±15% na distância: borda irregular
+        const d = Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) * ruido;
+        if (d < menor) { menor = d; melhor = s; }
+      });
+      const bioma = melhor.bioma;
+      linha.push({
+        x, y, bioma, cor: BIOMAS[bioma].cor, conteudo: sortearConteudo(bioma, x, y, seed),
+        elevacao: 0.5, umidade: 0.5, rio: false, fixo: true
+      });
+    }
+    matriz.push(linha);
+  }
+  return matriz;
+}
+
 /* ============================ 6. EVENTOS NATURAIS ============================ */
 
 /**
@@ -267,7 +368,7 @@ export function aplicarUmidade(matriz, x, y, lado, delta) {
       const celula = matriz[cy]?.[cx];
       if (!celula) continue;
       celula.umidade = Math.min(1, celula.umidade + delta);
-      if (celula.rio) continue;
+      if (celula.rio || celula.fixo) continue;
 
       const novo = definirBioma(celula.elevacao, celula.umidade);
       if (novo !== celula.bioma) {
