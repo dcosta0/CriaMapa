@@ -15,7 +15,7 @@
  */
 
 import {
-  TAMANHO_VISIVEL, CENTRO_VISIVEL, COR_LIMITE, BIOMAS, CONTEUDOS, CONSTRUCOES, ITENS
+  TAMANHO_VISIVEL, CENTRO_VISIVEL, COR_LIMITE, BIOMAS, CONTEUDOS, CONSTRUCOES, ITENS, MUROS
 } from "./config.js";
 import { gerarMundo, aplicarUmidade } from "./mundo.js";
 import { motivoBloqueioDeMovimento, motivoNaoPodeColocar, temOceanoPerto } from "./regras.js";
@@ -58,17 +58,13 @@ let estado = estadoInicial();
 
 /** Começa a partida com os dados enviados pelo servidor (gera o mundo localmente). */
 export function iniciarJogo({
-  seed, tamanho, meuId, hostId, jogadores,
-<<<<<<< HEAD
-  construcoes = [], alteracoes = [], decoracoes = [], eventos = [], desafios = [], pontos = {}, restanteMs = 0
-=======
-  construcoes = [], alteracoes = [], decoracoes = [], pontos = {}, restanteMs = 0
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
+  seed, tamanho, geracao, meuId, hostId, jogadores,
+  construcoes = [], alteracoes = [], decoracoes = [], eventos = [], desafios = [], muros = [], pontos = {}, restanteMs = 0
 }) {
   estado = {
     ...estadoInicial(),
     ativo: true,
-    matriz: gerarMundo(tamanho, seed),
+    matriz: gerarMundo(tamanho, seed, geracao),
     tamanho,
     seed,
     meuId,
@@ -78,6 +74,7 @@ export function iniciarJogo({
   };
   eventos.forEach((e) => aplicarUmidade(estado.matriz, e.x, e.y, e.lado, e.delta)); // chuvas e tempestades já ocorridas
   estado.desafios = desafios;
+  estado.muros = new Map(muros.map((m) => [chave(m.x, m.y), m]));
   alteracoes.forEach((a) => { estado.matriz[a.y][a.x].conteudo = a.conteudo; });
   construcoes.forEach(guardarConstrucao);
   decoracoes.forEach((d) => estado.decoracoes.set(chave(d.x, d.y), [...d.itens]));
@@ -180,7 +177,6 @@ export function alterarConteudo(x, y, conteudo) {
   renderizarGrade();
 }
 
-<<<<<<< HEAD
 /**
  * Aplica um evento natural vindo do servidor ({ evento, x, y, lado, ... }) e devolve um resumo:
  *   chuva/tempestade → { mudaram } blocos que mudaram de bioma (o conteúdo do bloco não muda)
@@ -221,6 +217,27 @@ export function consertarConstrucao(id) {
   renderizarGrade();
 }
 
+/* ---- Muros (ligam duas torres do mesmo dono; ninguém atravessa) ---- */
+
+export function adicionarMuros(muros) {
+  for (const m of muros) estado.muros.set(chave(m.x, m.y), m);
+  renderizarGrade();
+}
+
+export function removerMuros(celulas) {
+  for (const c of celulas) estado.muros.delete(chave(c.x, c.y));
+  renderizarGrade();
+}
+
+/** Leitura do mundo para `opcoesDeMuro` (regras.js). */
+export function leitorDoMundo() {
+  return {
+    celula: (x, y) => estado.matriz[y]?.[x],
+    temConstrucao: (x, y) => estado.construcoesPorPosicao.has(chave(x, y)),
+    temMuro: (x, y) => estado.muros.has(chave(x, y))
+  };
+}
+
 /** Desafios atuais do mercado de desafios (iguais para todos os jogadores). */
 export function obterDesafios() {
   return estado.desafios ?? [];
@@ -230,8 +247,6 @@ export function definirDesafios(desafios) {
   estado.desafios = desafios;
 }
 
-=======
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 /** As decorações de um bloco mudaram (lista completa vinda do servidor). */
 export function atualizarDecoracoes(x, y, itens) {
   if (itens.length) estado.decoracoes.set(chave(x, y), [...itens]);
@@ -370,7 +385,12 @@ export function motivoBloqueioMovimento(dx, dy) {
   if (x < 0 || x >= estado.tamanho || y < 0 || y >= estado.tamanho) return "limite";
 
   const origemTemPorto = obterConstrucaoNaPosicao(eu.x, eu.y)?.tipo === "porto";
-  return motivoBloqueioDeMovimento(estado.matriz[eu.y][eu.x], estado.matriz[y][x], origemTemPorto);
+  const destino = obterConstrucaoNaPosicao(x, y);
+  const extras = {
+    muro: estado.muros.has(chave(x, y)),
+    torreAlheia: destino?.tipo === "torre" && destino.donoId !== eu.id
+  };
+  return motivoBloqueioDeMovimento(estado.matriz[eu.y][eu.x], estado.matriz[y][x], origemTemPorto, extras);
 }
 
 /** Há oceano a até `raio` blocos do meu jogador? (para pescar no oceano) */
@@ -418,6 +438,13 @@ function criarIconeDoBloco(celula) {
   const construcao = obterConstrucaoNaPosicao(celula.x, celula.y);
   const icone = document.createElement("span");
   icone.classList.add("icone-bloco");
+
+  if (!construcao && estado.muros.has(chave(celula.x, celula.y))) {
+    icone.classList.add("muro");
+    icone.textContent = MUROS.icone;
+    icone.title = "Muro: ninguém passa";
+    return icone;
+  }
 
   if (construcao) {
     const def = CONSTRUCOES[construcao.tipo];
