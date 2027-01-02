@@ -22,11 +22,13 @@ export const COR_LIMITE = "#9ca3af";                           // cor dos blocos
  * todos os clientes, que geram o mesmo mapa a partir da seed.
  *  - normal: biomas por ruído de valor fractal (fBm) com elevação e umidade, rios e oceano
  *  - manchas: tudo começa planície; áreas 2×2 ou 3×3 de outros biomas se espalham até 7×7, com bordas suaves
+ *  - voronoi: territórios — pontos sorteados, cada bloco pertence ao ponto mais próximo (diagrama de Voronoi)
  *  - aleatorio: cada bloco sorteia o bioma sozinho, sem padrão nenhum (só repete com a mesma seed)
  */
 export const TIPOS_DE_GERACAO = {
   normal:    { nome: "Ruído de valor fractal — fBm (normal)" },
   manchas:   { nome: "Planície com manchas de bioma" },
+  voronoi:   { nome: "Territórios (diagrama de Voronoi)" },
   aleatorio: { nome: "Totalmente aleatório (blocos sem padrão)" }
 };
 export const GERACAO_PADRAO = "normal";

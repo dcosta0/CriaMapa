@@ -223,6 +223,7 @@ function sortearConteudo(bioma, x, y, seed) {
 export function gerarMundo(tamanho, seed, tipo = GERACAO_PADRAO) {
   if (tipo === "aleatorio") return gerarMundoAleatorio(tamanho, seed);
   if (tipo === "manchas") return gerarMundoManchas(tamanho, seed);
+  if (tipo === "voronoi") return gerarMundoVoronoi(tamanho, seed);
   const escalaBase = Math.max(3, Math.round(tamanho / 3));
   const alturas = Array.from({ length: tamanho }, () => Array(tamanho).fill(0));
   const umidades = Array.from({ length: tamanho }, () => Array(tamanho).fill(0));
@@ -312,6 +313,45 @@ function gerarMundoManchas(tamanho, seed) {
     x, y, bioma, cor: BIOMAS[bioma].cor, conteudo: sortearConteudo(bioma, x, y, seed),
     elevacao: 0.5, umidade: 0.5, rio: false, fixo: true
   })));
+}
+
+/**
+ * Geração "Territórios (diagrama de Voronoi)": sorteia pontos-semente espalhados pelo mapa (1 a cada ~30
+ * blocos, no mínimo 2), cada um com um bioma sorteado (menos rio). Cada bloco pertence ao território da semente mais próxima; um pequeno ruído na distância deixa
+ * as fronteiras levemente irregulares em vez de retas. Determinística pela seed.
+ */
+function gerarMundoVoronoi(tamanho, seed) {
+  const biomasValidos = Object.keys(BIOMAS).filter((b) => b !== "RIO");
+  const quantidade = Math.max(2, Math.round((tamanho * tamanho) / 30));
+  const sementes = [];
+  for (let i = 0; i < quantidade; i++) {
+    sementes.push({
+      x: hash2D(i, 1, seed + 7001) * tamanho,
+      y: hash2D(i, 2, seed + 7001) * tamanho,
+      bioma: biomasValidos[Math.floor(hash2D(i, 3, seed + 7001) * biomasValidos.length) % biomasValidos.length]
+    });
+  }
+
+  const matriz = [];
+  for (let y = 0; y < tamanho; y++) {
+    const linha = [];
+    for (let x = 0; x < tamanho; x++) {
+      let melhor = sementes[0];
+      let menor = Infinity;
+      sementes.forEach((s, i) => {
+        const ruido = 0.85 + 0.3 * hash2D(x, y, seed + 7100 + i); // ±15% na distância: borda irregular
+        const d = Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) * ruido;
+        if (d < menor) { menor = d; melhor = s; }
+      });
+      const bioma = melhor.bioma;
+      linha.push({
+        x, y, bioma, cor: BIOMAS[bioma].cor, conteudo: sortearConteudo(bioma, x, y, seed),
+        elevacao: 0.5, umidade: 0.5, rio: false, fixo: true
+      });
+    }
+    matriz.push(linha);
+  }
+  return matriz;
 }
 
 /* ============================ 6. EVENTOS NATURAIS ============================ */
