@@ -34,6 +34,16 @@
         <input type="number" id="inputSeed" min="0" step="1" value="0" />
       </div>
 
+      <div class="campo">
+        <label for="inputGeracao">Tipo de geração do mundo</label>
+        <select id="inputGeracao">
+          <option value="normal" selected>Ruído de valor fractal — fBm (normal)</option>
+          <option value="manchas">Planície com manchas de bioma</option>
+          <option value="voronoi">Territórios (diagrama de Voronoi)</option>
+          <option value="aleatorio">Totalmente aleatório (blocos sem padrão)</option>
+        </select>
+      </div>
+
       <div class="campo curto">
         <label for="inputTamanho">Tamanho (N × N)</label>
         <input type="number" id="inputTamanho" min="1" max="100" value="12" required />
