@@ -11,7 +11,7 @@
 import {
   CONSTRUCOES, BIOMAS, CONTEUDOS, BIOMAS_SEM_CONSTRUCAO, CHANCE_JOIA_ENTRE_RAROS,
   VALOR_TROCA, ITENS_TROCA_UNITARIOS, TROCAS_POR_MERCADOR, USOS_POR_TROCA, MAX_POR_SLOT,
-  ACOES_COLETA, EXPLORADORES, ITENS, PRESENTE_NATALINO
+  ACOES_COLETA, EXPLORADORES, ITENS, PRESENTE_NATALINO, MUROS
 } from "./config.js";
 import { sortearInteiro } from "./util.js";
 
@@ -180,10 +180,51 @@ export function somarPontos(construcoes, todas = construcoes) {
  * livremente. Sair do oceano para a terra é sempre permitido.
  * Devolve o motivo do bloqueio, ou null se o movimento é permitido.
  */
-export function motivoBloqueioDeMovimento(origem, destino, origemTemPorto) {
+export function motivoBloqueioDeMovimento(origem, destino, origemTemPorto, { muro = false, torreAlheia = false } = {}) {
+  if (muro) return "🧱 Um muro bloqueia o caminho.";
+  if (torreAlheia) return "🗼 Só o dono da torre pode andar por ela.";
   if (destino.bioma !== "OCEANO") return null;
   if (origem.bioma === "OCEANO" || origemTemPorto) return null;
   return "🌊 Você só entra no oceano passando por um porto.";
+}
+
+/* ================================== MUROS ================================== */
+
+/**
+ * Opções de muro a partir de uma torre: uma por outra torre do mesmo dono em linha reta (mesmo X ou mesmo Y)
+ * com pelo menos 1 bloco entre elas e o caminho livre. Devolve [{ alvo, qtd, custo, celulas }] da mais
+ * perto para a mais longe (um muro por bloco do meio; cada um custa MUROS.custoPorBloco).
+ *   torres      todas as torres da sala (qualquer dono)
+ *   aoLer       { celula(x, y), temConstrucao(x, y), temMuro(x, y) }
+ */
+export function opcoesDeMuro(torre, torres, { celula, temConstrucao, temMuro }) {
+  const opcoes = [];
+  for (const alvo of torres) {
+    if (alvo.id === torre.id || alvo.tipo !== "torre" || alvo.donoId !== torre.donoId) continue;
+    const mesmaLinha = alvo.y === torre.y;
+    const mesmaColuna = alvo.x === torre.x;
+    if (mesmaLinha === mesmaColuna) continue; // nem a mesma linha nem a mesma coluna (ou o mesmo bloco)
+
+    const distancia = Math.abs(alvo.x - torre.x) + Math.abs(alvo.y - torre.y);
+    if (distancia < 2) continue; // torres coladas: não há bloco no meio
+
+    const passoX = Math.sign(alvo.x - torre.x);
+    const passoY = Math.sign(alvo.y - torre.y);
+    const celulas = [];
+    let livre = true;
+    for (let i = 1; i < distancia && livre; i++) {
+      const x = torre.x + passoX * i;
+      const y = torre.y + passoY * i;
+      const c = celula(x, y);
+      livre = !!c && c.bioma !== "OCEANO" && !temConstrucao(x, y) && !temMuro(x, y);
+      celulas.push({ x, y });
+    }
+    if (!livre) continue;
+
+    const custo = Object.fromEntries(Object.entries(MUROS.custoPorBloco).map(([item, qtd]) => [item, qtd * celulas.length]));
+    opcoes.push({ alvo, qtd: celulas.length, custo, celulas, distancia });
+  }
+  return opcoes.sort((a, b) => a.distancia - b.distancia);
 }
 
 /** Chance de o objeto do bloco sumir depois da ação, considerando o bioma (ex.: animais do rio). */
@@ -249,16 +290,12 @@ export function sortearRaro() {
 export function podeSerSaqueada(construcao) {
   if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
   const def = CONSTRUCOES[construcao.tipo];
-<<<<<<< HEAD
   return !!def && !def.refinaria && !def.semSaque && slotsDaConstrucao(construcao) > 0;
 }
 
 /** A construção tem "Proteção contra roubos"? (vale só para missões que PARTEM depois da melhoria) */
 export function estaProtegida(construcao) {
   return temMelhoria(construcao, "protecao");
-=======
-  return !!def && !def.refinaria && !!def.niveis?.[0]?.slots;
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 }
 
 /**
@@ -292,17 +329,12 @@ export function sortearUnidadesDoSaque(slots, max) {
 /** Guerreiros podem destruir? Construção de outro jogador, que não seja casa nem natural, fora de bioma de oceano. */
 export function podeSerAtacada(construcao, bioma) {
   if (!construcao || construcao.natural || construcao.tipo === "casa") return false;
-<<<<<<< HEAD
   const def = CONSTRUCOES[construcao.tipo];
   return !!def && !def.semAtaque && bioma !== "OCEANO";
-=======
-  return !!CONSTRUCOES[construcao.tipo] && bioma !== "OCEANO";
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 }
 
 /* ============================== EXPLORADORES ============================== */
 
-<<<<<<< HEAD
 /**
  * Os exploradores conseguem coletar este conteúdo neste bioma? (pedra em qualquer um; árvore e animais
  * onde existem as ações de cortar e caçar; no deserto a "árvore" é um cacto, que eles também coletam)
@@ -311,12 +343,6 @@ export function explorarPossivel(conteudo, bioma) {
   if (conteudo === "pedra") return true;
   if (conteudo === "arvore" && bioma === "DESERTO") return true;
   const id = (conteudo === "arvore" || conteudo === "arvore_umida") ? "cortar_arvore" : conteudo === "animais" ? "cacar" : null;
-=======
-/** Os exploradores conseguem coletar este conteúdo neste bioma? (pedra em qualquer um; árvore e animais onde existem as ações de cortar e caçar) */
-export function explorarPossivel(conteudo, bioma) {
-  if (conteudo === "pedra") return true;
-  const id = conteudo === "arvore" ? "cortar_arvore" : conteudo === "animais" ? "cacar" : null;
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   return !!id && ACOES_COLETA.find((a) => a.id === id).biomas.includes(bioma);
 }
 
@@ -342,21 +368,14 @@ export function sortearGanhosDoExplorador(conteudo, bioma) {
   const somar = (item, qtd) => { ganhos[item] = (ganhos[item] || 0) + qtd; };
 
   if (conteudo === "pedra") {
-<<<<<<< HEAD
     // Cada golpe sorteia como se o jogador quebrasse a pedra (mesmas chances de cobre, carvão, ferro e raros)
-=======
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     const picareta = ACOES_COLETA.find((a) => a.id === "minerar_pedra");
     for (let i = 0; i < EXPLORADORES.picaretadas; i++) {
       for (const [item, qtd] of Object.entries(sortearGanhosDaAcao(picareta))) somar(item, qtd);
     }
-<<<<<<< HEAD
   } else if (conteudo === "arvore" && bioma === "DESERTO") {
     for (const linha of EXPLORADORES.cacto) somar(linha.item, sortearInteiro(linha.min, linha.max));
   } else if (conteudo === "arvore" || conteudo === "arvore_umida") {
-=======
-  } else if (conteudo === "arvore") {
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     const linha = EXPLORADORES.arvore[Math.floor(Math.random() * EXPLORADORES.arvore.length)];
     somar(linha.item, sortearInteiro(linha.min, linha.max));
   } else {
