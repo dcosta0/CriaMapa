@@ -16,14 +16,9 @@
 
 import { SAQUE, GUERREIROS, EXPLORADORES, ITENS, CONSTRUCOES } from "./config.js";
 import {
-<<<<<<< HEAD
   podeSerSaqueada, podeSerAtacada, estaProtegida, sortearUnidadesDoSaque, sortearGanhosDoExplorador, etapasDeExploracao
 } from "./regras.js";
 import { montarCaminho, listarViagens } from "./transporte.js";
-=======
-  podeSerSaqueada, podeSerAtacada, sortearUnidadesDoSaque, sortearGanhosDoExplorador, etapasDeExploracao
-} from "./regras.js";
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 import {
   obterConstrucoes, obterConstrucaoPorId, obterConstrucaoNaPosicao, obterCelula, obterTamanhoMapa,
   obterMeuId, renderizarGrade, definirProvedorDeSaqueadores
@@ -61,11 +56,7 @@ export function inicializarSaque({ enviar: aoEnviar, aoAtualizar: callback }) {
 export function alvosPossiveis(tipo) {
   const meuId = obterMeuId();
   return obterConstrucoes().filter((c) => {
-<<<<<<< HEAD
     if (c.donoId === meuId || estaProtegida(c)) return false; // "Proteção contra roubos" tira a construção do menu
-=======
-    if (c.donoId === meuId) return false;
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     return tipo === "guerreiros" ? podeSerAtacada(c, obterCelula(c.x, c.y)?.bioma) : podeSerSaqueada(c);
   });
 }
@@ -100,20 +91,13 @@ export function descreverMissao(idAcampamento) {
 
 /** Bonecos a desenhar no mapa: [{ x, y, icone }]. */
 function listarBonecos() {
-<<<<<<< HEAD
   const montarias = listarViagens(); // montarias das melhorias de transporte também aparecem no mapa
-=======
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
   return [...missoes.values()].map((m) => {
     const carregando = m.fase === "volta" && (
       m.tipo === "exploradores" ? unidades(m.ganhos) > 0 : m.tipo === "saqueadores" && unidades(m.resultado?.itens) > 0
     );
     return { ...m.caminho[m.passo], icone: MISSOES[m.tipo].icone + (carregando ? "💰" : "") };
-<<<<<<< HEAD
   }).concat(montarias);
-=======
-  });
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 }
 
 function unidades(itens) {
@@ -122,18 +106,6 @@ function unidades(itens) {
 
 /* ================================== TRAJETO ================================== */
 
-<<<<<<< HEAD
-=======
-/** Blocos de `de` até `ate`: anda na horizontal e depois na vertical (o primeiro bloco é `de`). */
-function montarCaminho(de, ate) {
-  const caminho = [{ x: de.x, y: de.y }];
-  let { x, y } = de;
-  while (x !== ate.x) { x += Math.sign(ate.x - x); caminho.push({ x, y }); }
-  while (y !== ate.y) { y += Math.sign(ate.y - y); caminho.push({ x, y }); }
-  return caminho;
-}
-
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 /**
  * Percurso dos exploradores: sai do acampamento e passa pelos blocos de cada etapa
  * (3x3, 4x4, 5x5, 6x6), sempre indo ao bloco mais próximo que falta na etapa.
