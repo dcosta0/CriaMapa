@@ -64,11 +64,7 @@ export const ARVORE = [
   { id: "agricultor", titulo: "Agricultor", pais: ["lenhador"],
     descricao: "Derrube uma árvore usando um machado.",
     meta: { tipo: "derrubar", alvo: 1 },
-<<<<<<< HEAD
     desbloqueia: ["plantacao", "fazenda", "moinho"] },
-=======
-    desbloqueia: ["plantacao", "fazenda"] },
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 
   { id: "minerador", titulo: "Minerador", pais: ["lenhador"],
     descricao: "Colete 10 pedras.",
@@ -87,7 +83,8 @@ export const ARVORE = [
 
   { id: "construtor", titulo: "Construtor", pais: ["lenhador"],
     descricao: "Construa uma estrutura em um bloco vazio.",
-    meta: { tipo: "construir", alvo: 1 } },
+    meta: { tipo: "construir", alvo: 1 },
+    desbloqueia: ["torre"] },
 
   { id: "aprimorador", titulo: "Aprimorador", pais: ["construtor"],
     descricao: "Melhore uma construção (ou a sua casa) de nível.",
@@ -105,11 +102,7 @@ export const ARVORE = [
   { id: "andarilho", titulo: "Andarilho", pais: ["explorador"],
     descricao: "Ande 100 blocos no total.",
     meta: { tipo: "passos", alvo: 100 },
-<<<<<<< HEAD
     desbloqueia: ["bazar", "correio"] },
-=======
-    desbloqueia: ["bazar"] },
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 
   { id: "alpinista", titulo: "Alpinista", pais: ["explorador"],
     descricao: "Chegue a um bloco de Neve.",
@@ -117,11 +110,7 @@ export const ARVORE = [
 
   { id: "feliz_natal", titulo: "Feliz Natal", pais: ["alpinista"],
     descricao: "Decore uma árvore natalina com um presente (a decoração do bazar).",
-<<<<<<< HEAD
     meta: { tipo: "natal", alvo: 1 }, pontos: 50 },
-=======
-    meta: { tipo: "natal", alvo: 1 }, pontos: 5 },
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 
   { id: "sobrevivente", titulo: "Sobrevivente", pais: ["minerador", "cacador"],
     descricao: "Execute 50 ações no total.",
@@ -264,7 +253,6 @@ export function registrarMelhoria() {
   avaliarMissoes();
 }
 
-<<<<<<< HEAD
 /** Modo teste: conclui todas as missões de uma vez (libera todas as receitas). */
 export function concluirTodas() {
   for (const no of ARVORE) concluidas.add(no.id);
@@ -273,8 +261,6 @@ export function concluirTodas() {
   aoConcluirMissao();
 }
 
-=======
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 /** A missão "Feliz Natal" está liberada e ainda não foi concluída? (o cliente avisa o servidor, que paga os pontos) */
 export function missaoNatalDisponivel() {
   const no = ARVORE.find((n) => n.id === "feliz_natal");
