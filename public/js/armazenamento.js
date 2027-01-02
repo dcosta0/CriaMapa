@@ -211,19 +211,11 @@ export function atualizarArmazenamento() {
   const def = CONSTRUCOES[construcao.tipo];
   elAba.hidden = false;
   elTitulo.textContent =
-<<<<<<< HEAD
     `${def.icone} ${ehSoColeta(construcao) ? "Coleta" : "Armazenamento"} — ${def.nome} (nível ${construcao.nivel}) · ` +
-=======
-    `${def.icone} ${def.soColeta ? "Coleta" : "Armazenamento"} — ${def.nome} (nível ${construcao.nivel}) · ` +
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
     `${inventario.slots.length}/${inventario.capacidade} espaços`;
 
   elSlots.classList.remove("refinaria");
   desenharSlots(elSlots, inventario, (indice) => transferir(inventario, inventarioJogador, indice));
   // Construções "só de coleta" (fazenda, acampamento): o jogador não guarda itens nelas
-<<<<<<< HEAD
   definirAoClicarSlot(ehSoColeta(construcao) ? null : (indice) => transferir(inventarioJogador, inventario, indice));
-=======
-  definirAoClicarSlot(def.soColeta ? null : (indice) => transferir(inventarioJogador, inventario, indice));
->>>>>>> 16ceac2bbc663a80158cffe48b25a871a36ee972
 }
